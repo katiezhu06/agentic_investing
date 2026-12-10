@@ -168,15 +168,15 @@ source .venv/bin/activate
 
 Install dependencies:
 
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 
 ⸻
 
 Running the Project
 
-Run:
+From the repository root, run:
 
-python src/main.py
+python -m src.main
 
 Example:
 
