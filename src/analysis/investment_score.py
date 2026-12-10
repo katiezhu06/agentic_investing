@@ -1,45 +1,107 @@
 from src.analysis.fundamental_analysis import calculate_fundamental_score
 from src.data.market_data import get_stock_info
 from src.analysis.technical_analysis import calculate_technical_score
-from src.analysis.market_analysis import calculate_market_score
 
-from src.data.market_data import get_price_history
+from src.data.market_data import get_price_history, prepare_price_history
 
 
-def calculate_investment_score(symbol):
+class InsufficientMarketDataError(Exception):
+    """Raised when a ticker cannot be scored because market data is missing."""
 
-    stock_data = get_stock_info(symbol)
+    def __init__(self, symbol, reason):
+        self.symbol = symbol
+        self.reason = reason
+        super().__init__(f"{symbol}: {reason}")
+
+
+def calculate_investment_score(symbol, market=None, include_news=False):
+    """
+    Score one ticker.
+
+    `market` is the shared market-environment result for this watchlist run.
+    Pass None when benchmarks are unavailable so the total is marked partial
+    instead of treating the market score as zero.
+
+    News is optional. When include_news is True but news cannot be scored,
+    those 20 points are left out of max_score rather than filled with a
+    neutral value.
+    """
+
+    try:
+        stock_data = get_stock_info(symbol)
+    except Exception as error:
+        raise InsufficientMarketDataError(
+            symbol,
+            f"market data could not be fetched ({error})",
+        ) from error
+
+    try:
+        history = get_price_history(symbol)
+    except Exception as error:
+        raise InsufficientMarketDataError(
+            symbol,
+            f"market data could not be fetched ({error})",
+        ) from error
+
+    usable_history, reason = prepare_price_history(history)
+
+    if usable_history is None:
+        raise InsufficientMarketDataError(symbol, reason)
 
     fundamental = calculate_fundamental_score(stock_data)
 
-    history = get_price_history(symbol)
+    technical = calculate_technical_score(usable_history)
 
-    technical = calculate_technical_score(history)
+    market_available = market is not None
 
-    market = calculate_market_score()
+    news = None
+    news_available = False
 
+    if include_news:
+        from src.analysis.news_analysis import calculate_news_score
+
+        news = calculate_news_score(symbol)
+        news_available = bool(news and news.get("available") and news.get("news_score") is not None)
 
     total_score = (
         fundamental["fundamental_score"]
         +
         technical["technical_score"]
-        +
-        market["market_score"]
     )
+    max_score = 50
 
+    if market_available:
+        total_score += market["market_score"]
+        max_score += 10
+
+    if news_available:
+        total_score += news["news_score"]
+        max_score += 20
+
+    partial = (not market_available) or (include_news and not news_available)
 
     return {
         "symbol": symbol,
         "fundamental": fundamental,
         "technical": technical,
         "market": market,
-        "total_score": total_score
+        "news": news,
+        "total_score": total_score,
+        "max_score": max_score,
+        "partial": partial,
     }
 
 
 
 if __name__ == "__main__":
 
-    result = calculate_investment_score("AAPL")
+    from src.analysis.market_analysis import load_shared_market_score
+
+    market, warnings = load_shared_market_score()
+
+    for warning in warnings:
+        print(warning)
+
+    result = calculate_investment_score("AAPL", market=market)
 
     print(result)
