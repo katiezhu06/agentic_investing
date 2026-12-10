@@ -178,17 +178,27 @@ From the repository root, run:
 
 python -m src.main
 
+The default command scores fundamentals, technicals, and the shared market environment. It does not need a Finnhub key or FinBERT.
+
+Optional news scores (`--news`)
+
+Install extra packages:
+
+python -m pip install requests python-dotenv transformers torch
+
+Set `FINNHUB_API_KEY` in your environment or a gitignored `.env` file. The key is not printed in logs.
+
+Then run:
+
+python -m src.main --news
+
 Example:
 
-Checking: AAPL
-Fundamental:
-{
-    "fundamental_score": 26
-}
-Technical:
-{
-    "technical_score": 16
-}
+Ticker  Fundamental (/30)  Technical (/20)  Market (/10)  News (/20)  Total
+AAPL    26                 15               10            17          68/80
+MSFT    28                 12               10            N/A         50/60 (partial)
+
+Totals use each row's `max_score`: `/80` when market and news are both available, `/70` when only news is available, `/60` when only market is available, and `/50` when neither is available. Requested but unavailable components are marked `(partial)` and shown as `N/A`, not as a neutral score.
 
 ⸻
 
@@ -206,8 +216,8 @@ Completed
 In Progress
 
 * Momentum indicators
-* News sentiment analysis
 * Market environment analysis
+* Optional Finnhub/FinBERT news scores (`python -m src.main --news`)
 * Portfolio risk analysis
 * LLM investment explanation module
 

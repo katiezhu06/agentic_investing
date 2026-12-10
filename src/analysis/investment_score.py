@@ -14,13 +14,17 @@ class InsufficientMarketDataError(Exception):
         super().__init__(f"{symbol}: {reason}")
 
 
-def calculate_investment_score(symbol, market=None):
+def calculate_investment_score(symbol, market=None, include_news=False):
     """
     Score one ticker.
 
     `market` is the shared market-environment result for this watchlist run.
     Pass None when benchmarks are unavailable so the total is marked partial
     instead of treating the market score as zero.
+
+    News is optional. When include_news is True but news cannot be scored,
+    those 20 points are left out of max_score rather than filled with a
+    neutral value.
     """
 
     try:
@@ -50,27 +54,41 @@ def calculate_investment_score(symbol, market=None):
 
     market_available = market is not None
 
+    news = None
+    news_available = False
+
+    if include_news:
+        from src.analysis.news_analysis import calculate_news_score
+
+        news = calculate_news_score(symbol)
+        news_available = bool(news and news.get("available") and news.get("news_score") is not None)
+
     total_score = (
         fundamental["fundamental_score"]
         +
         technical["technical_score"]
     )
+    max_score = 50
 
     if market_available:
         total_score += market["market_score"]
-        max_score = 60
-    else:
-        max_score = 50
+        max_score += 10
 
+    if news_available:
+        total_score += news["news_score"]
+        max_score += 20
+
+    partial = (not market_available) or (include_news and not news_available)
 
     return {
         "symbol": symbol,
         "fundamental": fundamental,
         "technical": technical,
         "market": market,
+        "news": news,
         "total_score": total_score,
         "max_score": max_score,
-        "partial": not market_available,
+        "partial": partial,
     }
 
 
