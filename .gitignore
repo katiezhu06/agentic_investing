@@ -13,3 +13,6 @@ venv/
 # Environment variables
 .env
 *.pyc
+
+# Local run history and logs
+/data/

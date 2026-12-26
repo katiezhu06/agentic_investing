@@ -1,5 +1,9 @@
+import logging
+
 from src.data.market_data import get_price_history, prepare_benchmark_history
 
+
+logger = logging.getLogger(__name__)
 
 BENCHMARKS = (
     ("^GSPC", "S&P 500"),
@@ -44,6 +48,8 @@ def calculate_market_score(sp500_history, qqq_history):
         "trend": qqq_trend,
     }
 
+    logger.info("Market score=%s details=%s", score, details)
+
     return {
         "market_score": score,
         "details": details,
@@ -58,6 +64,7 @@ def load_shared_market_score():
     The market score is omitted rather than counted as zero.
     """
 
+    logger.info("Calculating shared market score")
     histories = {}
     warnings = []
 
@@ -79,13 +86,16 @@ def load_shared_market_score():
         histories[symbol] = usable
 
     if len(histories) != len(BENCHMARKS):
+        logger.warning("Shared market score unavailable: %s", warnings)
         return None, warnings
 
     return calculate_market_score(histories["^GSPC"], histories["QQQ"]), warnings
 
 
-
 if __name__ == "__main__":
+    from src.logging_setup import setup_logging
+
+    setup_logging()
 
     result, warnings = load_shared_market_score()
 
