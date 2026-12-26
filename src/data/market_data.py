@@ -1,6 +1,10 @@
 import yfinance as yf
 
 
+MIN_USABLE_BARS = 20
+REQUIRED_HISTORY_COLUMNS = ("Close", "Volume")
+
+
 def get_stock_info(symbol):
     stock = yf.Ticker(symbol)
 
@@ -26,19 +30,60 @@ def get_stock_info(symbol):
     "profit_margins": info.get("profitMargins"),
 
     }
-    
+
+
 def get_price_history(symbol):
 
-    stock = yf.Ticker(symbol)
-
-    history = stock.history(period="6mo")
-
-    if history.empty:
+    try:
+        stock = yf.Ticker(symbol)
+        history = stock.history(period="6mo")
+    except Exception:
         return None
 
-    history = history.dropna(subset=["Close"])
+    if history is None or history.empty:
+        return None
 
     return history
+
+
+def _usable_history(history, required_columns, label):
+    if history is None or getattr(history, "empty", True):
+        return None, f"no {label} history"
+
+    for column in required_columns:
+        if column not in history.columns:
+            return None, f"missing required {column} data"
+
+    usable = history.dropna(subset=list(required_columns))
+
+    if len(usable) < MIN_USABLE_BARS:
+        return None, (
+            f"not enough usable daily bars ({len(usable)}; "
+            f"need at least {MIN_USABLE_BARS})"
+        )
+
+    return usable, None
+
+
+def prepare_price_history(history):
+    """
+    Check that stock history has Close, Volume, and at least 20 usable daily bars.
+
+    Returns (usable_history, error_reason).
+    error_reason is None when the history can be used for technical scoring.
+    """
+
+    return _usable_history(history, REQUIRED_HISTORY_COLUMNS, "price")
+
+
+def prepare_benchmark_history(history):
+    """
+    Check that a benchmark has at least 20 usable daily closing prices.
+
+    Volume is not required for S&P 500 or QQQ.
+    """
+
+    return _usable_history(history, ("Close",), "price")
 
 
 
@@ -51,5 +96,3 @@ if __name__ == "__main__":
     history = get_price_history("AAPL")
 
     print(history.head())
-    
- 

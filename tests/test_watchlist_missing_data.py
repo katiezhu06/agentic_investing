@@ -1,0 +1,180 @@
+import unittest
+from io import StringIO
+from unittest.mock import Mock, patch
+
+import pandas as pd
+
+from src.main import run_watchlist
+
+
+def make_history(num_bars, include_volume=True):
+    """Build a small Close/Volume price history for offline tests."""
+
+    dates = pd.date_range("2024-01-02", periods=num_bars, freq="B")
+    data = {
+        "Close": [100.0 + index for index in range(num_bars)],
+    }
+
+    if include_volume:
+        data["Volume"] = [1_000_000] * num_bars
+
+    return pd.DataFrame(data, index=dates)
+
+
+FAKE_STOCK_INFO = {
+    "company": "Test Co",
+    "sector": "Technology",
+    "current_price": 120.0,
+    "market_cap": 1_000_000,
+    "pe_ratio": 20.0,
+    "eps": 6.0,
+    "volume": 1_000_000,
+    "average_volume": 1_000_000,
+    "52_week_high": 130.0,
+    "52_week_low": 90.0,
+    "return_on_equity": 0.20,
+    "profit_margins": 0.18,
+}
+
+
+def run_with_mocks(watchlist, fake_price_history):
+    stdout = StringIO()
+    ticker_mock = Mock(side_effect=fake_price_history)
+    benchmark_mock = Mock(side_effect=fake_price_history)
+
+    with patch(
+        "src.analysis.investment_score.get_stock_info",
+        return_value=FAKE_STOCK_INFO,
+    ), patch(
+        "src.analysis.investment_score.get_price_history",
+        ticker_mock,
+    ), patch(
+        "src.analysis.market_analysis.get_price_history",
+        benchmark_mock,
+    ), patch("sys.stdout", stdout):
+        results = run_watchlist(watchlist)
+
+    return results, stdout.getvalue(), ticker_mock, benchmark_mock
+
+
+class WatchlistMissingDataTests(unittest.TestCase):
+
+    def test_skips_missing_and_short_history_then_scores_later_ticker(self):
+
+        def fake_price_history(symbol):
+            if symbol == "NONE":
+                return None
+            if symbol == "SHORT":
+                return make_history(5)
+            if symbol in ("GOOD", "^GSPC", "QQQ"):
+                return make_history(25)
+            return None
+
+        results, output, _, _ = run_with_mocks(
+            ["NONE", "SHORT", "GOOD"],
+            fake_price_history,
+        )
+
+        self.assertIn("Skipping NONE: no price history", output)
+        self.assertIn("Skipping SHORT: not enough usable daily bars", output)
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["symbol"], "GOOD")
+        self.assertIn("technical_score", results[0]["technical"])
+        self.assertIn("total_score", results[0])
+        self.assertIn("GOOD", output)
+        self.assertIn("/60", output)
+
+
+class WatchlistBenchmarkTests(unittest.TestCase):
+
+    def test_each_benchmark_is_fetched_once_for_multiple_tickers(self):
+
+        def fake_price_history(symbol):
+            if symbol in ("AAA", "BBB", "^GSPC", "QQQ"):
+                return make_history(25)
+            return None
+
+        results, _, ticker_mock, benchmark_mock = run_with_mocks(
+            ["AAA", "BBB"],
+            fake_price_history,
+        )
+
+        self.assertEqual(len(results), 2)
+
+        benchmark_symbols = [call.args[0] for call in benchmark_mock.call_args_list]
+        self.assertEqual(benchmark_symbols.count("^GSPC"), 1)
+        self.assertEqual(benchmark_symbols.count("QQQ"), 1)
+
+        ticker_symbols = [call.args[0] for call in ticker_mock.call_args_list]
+        self.assertEqual(ticker_symbols.count("AAA"), 1)
+        self.assertEqual(ticker_symbols.count("BBB"), 1)
+
+    def test_missing_or_short_benchmark_still_scores_tickers_as_partial(self):
+
+        def fake_price_history(symbol):
+            if symbol == "^GSPC":
+                return None
+            if symbol == "QQQ":
+                return make_history(5, include_volume=False)
+            if symbol in ("AAA", "BBB"):
+                return make_history(25)
+            return None
+
+        results, output, _, _ = run_with_mocks(
+            ["AAA", "BBB"],
+            fake_price_history,
+        )
+
+        self.assertIn("Warning: S&P 500 (^GSPC) no price history.", output)
+        self.assertIn("Warning: QQQ (QQQ) not enough usable daily bars", output)
+
+        self.assertEqual(len(results), 2)
+        self.assertEqual([result["symbol"] for result in results], ["AAA", "BBB"])
+
+        for result in results:
+            self.assertTrue(result["partial"])
+            self.assertIsNone(result["market"])
+            self.assertEqual(result["max_score"], 50)
+            self.assertEqual(
+                result["total_score"],
+                result["fundamental"]["fundamental_score"]
+                + result["technical"]["technical_score"],
+            )
+
+        self.assertIn("N/A", output)
+        self.assertIn("/50 (partial)", output)
+        self.assertNotIn("/60", output)
+
+    def test_valid_benchmarks_produce_full_scores_out_of_60(self):
+
+        def fake_price_history(symbol):
+            if symbol in ("AAA", "BBB", "^GSPC", "QQQ"):
+                return make_history(25)
+            return None
+
+        results, output, _, _ = run_with_mocks(
+            ["AAA", "BBB"],
+            fake_price_history,
+        )
+
+        self.assertEqual(len(results), 2)
+
+        for result in results:
+            self.assertFalse(result["partial"])
+            self.assertEqual(result["max_score"], 60)
+            self.assertIsNotNone(result["market"])
+            self.assertEqual(
+                result["total_score"],
+                result["fundamental"]["fundamental_score"]
+                + result["technical"]["technical_score"]
+                + result["market"]["market_score"],
+            )
+
+        self.assertIn("/60", output)
+        self.assertNotIn("N/A", output)
+        self.assertNotIn("(partial)", output)
+
+
+if __name__ == "__main__":
+    unittest.main()

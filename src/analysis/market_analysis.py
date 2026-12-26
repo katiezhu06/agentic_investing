@@ -1,86 +1,95 @@
-from src.data.market_data import get_price_history
+from src.data.market_data import get_price_history, prepare_benchmark_history
 
 
+BENCHMARKS = (
+    ("^GSPC", "S&P 500"),
+    ("QQQ", "QQQ"),
+)
 
-def calculate_market_score():
 
+def _score_benchmark(history):
+    close = history["Close"]
+
+    ma20 = close.rolling(window=20).mean().iloc[-1]
+    current = close.iloc[-1]
+    ratio = current / ma20
+
+    if current > ma20:
+        score = 5
+        trend = "bullish"
+    else:
+        score = 2
+        trend = "bearish"
+
+    return score, trend, float(ratio)
+
+
+def calculate_market_score(sp500_history, qqq_history):
     score = 0
-
     details = {}
 
-
-    # =====================
-    # S&P500
-    # =====================
-    sp500 = get_price_history("^GSPC")
-
-    sp500_close = sp500["Close"]
-
-    sp500_ma20 = sp500_close.rolling(window=20).mean().iloc[-1]
-
-    sp500_current = sp500_close.iloc[-1]
-
-    sp500_ratio = sp500_current / sp500_ma20
-
-
-    if sp500_current > sp500_ma20:
-        sp500_score = 5
-        sp500_trend = "bullish"
-    else:
-        sp500_score = 2
-        sp500_trend = "bearish"
-
-
+    sp500_score, sp500_trend, sp500_ratio = _score_benchmark(sp500_history)
     score += sp500_score
-
     details["S&P500"] = {
         "score": sp500_score,
-        "price_to_ma20_ratio": float(sp500_ratio),
-    "trend": sp500_trend
-}
+        "price_to_ma20_ratio": sp500_ratio,
+        "trend": sp500_trend,
+    }
 
-
-    # =====================
-    # QQQ
-    # =====================
-
-    qqq = get_price_history("QQQ")
-
-    qqq_close = qqq["Close"]
-
-    qqq_ma20 = qqq_close.rolling(window=20).mean().iloc[-1]
-
-    qqq_current = qqq_close.iloc[-1]
-
-    qqq_ratio = qqq_current / qqq_ma20
-
-
-    if qqq_current > qqq_ma20:
-        qqq_score = 5
-        qqq_trend = "bullish"
-    else:
-        qqq_score = 2
-        qqq_trend = "bearish"
-
-
+    qqq_score, qqq_trend, qqq_ratio = _score_benchmark(qqq_history)
     score += qqq_score
-
     details["QQQ"] = {
         "score": qqq_score,
-        "price_to_ma20_ratio": float(qqq_ratio),
-        "trend": qqq_trend
-}
-
+        "price_to_ma20_ratio": qqq_ratio,
+        "trend": qqq_trend,
+    }
 
     return {
         "market_score": score,
-        "details": details
+        "details": details,
     }
+
+
+def load_shared_market_score():
+    """
+    Fetch S&P 500 and QQQ once and build the shared market score.
+
+    If either benchmark is missing or too short, return None plus warnings.
+    The market score is omitted rather than counted as zero.
+    """
+
+    histories = {}
+    warnings = []
+
+    for symbol, name in BENCHMARKS:
+        try:
+            history = get_price_history(symbol)
+        except Exception as error:
+            history = None
+            reason = f"market data could not be fetched ({error})"
+            warnings.append(f"Warning: {name} ({symbol}) {reason}.")
+            continue
+
+        usable, reason = prepare_benchmark_history(history)
+
+        if usable is None:
+            warnings.append(f"Warning: {name} ({symbol}) {reason}.")
+            continue
+
+        histories[symbol] = usable
+
+    if len(histories) != len(BENCHMARKS):
+        return None, warnings
+
+    return calculate_market_score(histories["^GSPC"], histories["QQQ"]), warnings
 
 
 
 if __name__ == "__main__":
 
-    result = calculate_market_score()
+    result, warnings = load_shared_market_score()
+
+    for warning in warnings:
+        print(warning)
 
     print(result)
