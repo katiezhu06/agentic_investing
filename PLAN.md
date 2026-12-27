@@ -191,47 +191,47 @@ Live trading stays off until dry-run results look correct.
 
 ## Phase 3: Results Website
 
-The first version uses React and a local-only FastAPI server. It reads saved
-analysis runs and account-value snapshots from JSON and never places trades.
+Build a local website that reads the saved runs. It does not need to trigger trades.
 
 ### Pages
 
 **Dashboard**
 
-- Account-value line chart using snapshots captured near each NYSE session
-  midpoint. Changes are not deposit-adjusted returns.
-- Combined Robinhood watchlist and holdings with the latest available prices
-  and share quantities.
+- Latest run status and time
+- Portfolio value, daily gain/loss, and total gain/loss
+- Current positions
+- Next scheduled run
 
 **Operations**
 
-- Saved runs and failures, with 7- and 30-day filters and ticker/date search
-- Separate detail page for each saved run
+- Run history with success and failure
+- Timeline of each run: data fetch, scoring, decision, order
+- Log excerpt for the selected run
 
 **Agent reasoning**
 
-- Today's saved market and per-ticker score breakdowns
-- Rules-based Buy / Hold / Sell suggestions with the threshold explained
-- Insufficient-data label for incomplete scores
+- Per-ticker score breakdown
+- Written explanation of buy, sell, or hold
+- Blocked actions and the rule that blocked them
 
-**Price trends (future)**
+**Price trends**
 
 - Price chart for each held or watched symbol
 - Markers for buys and sells
 - Optional overlay of score history
 
-**Performance (future)**
+**Performance**
 
 - Gain and loss by day, by symbol, and for the whole portfolio
 - Realized versus unrealized P/L once fills exist
 
-### Stack
+### Proposed stack
 
-- Backend: FastAPI reading JSON run history; SQLite can be evaluated later
-- Frontend: React and Vite
+- Backend: FastAPI, reading SQLite
+- Frontend: a small React or simple server-rendered UI
+- Charts: a standard chart library for price and P/L
 
-Run the site with `python -m src.web`. The existing scheduler can collect
-midpoint snapshots separately from scoring with `--portfolio-snapshot`.
+The website can run as a second background process, for example `python -m src.web`.
 
 ### Phase 3 deliverables
 

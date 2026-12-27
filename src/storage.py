@@ -207,14 +207,13 @@ def start_run(trigger_source="manual", *, scheduled_date=None):
     return run_id
 
 
-def save_run_success(run_id, watchlist, results, *, skipped=None):
+def save_run_success(run_id, watchlist, results):
     with _edit_store() as store:
         run = _find_run(store, run_id)
 
         if run is None:
             raise ValueError(f"Run {run_id} was not found")
 
-        run["skipped"] = dict(skipped or {})
         run["finished_at"] = _utc_now()
         run["status"] = "success"
         run["watchlist"] = list(watchlist)
@@ -237,14 +236,13 @@ def save_run_success(run_id, watchlist, results, *, skipped=None):
     return run
 
 
-def save_run_failure(run_id, error, watchlist=None, *, skipped=None):
+def save_run_failure(run_id, error, watchlist=None):
     with _edit_store() as store:
         run = _find_run(store, run_id)
 
         if run is None:
             raise ValueError(f"Run {run_id} was not found")
 
-        run["skipped"] = dict(skipped or {})
         run["finished_at"] = _utc_now()
         run["status"] = "failed"
         run["error"] = str(error)
@@ -280,15 +278,3 @@ def get_latest_run():
     with _storage_lock():
         runs = _load_store()["runs"]
         return runs[-1] if runs else None
-
-
-def list_runs():
-    """Read history without creating a store; writes replace the file atomically."""
-    data = _read_json(get_settings().data_dir / "runs.json", _empty_store())
-    return data["runs"]
-
-
-def list_portfolio_snapshots():
-    """Read saved snapshots without creating a store."""
-    data = _read_json(get_settings().data_dir / "portfolio_snapshots.json", {"snapshots": []})
-    return data["snapshots"]

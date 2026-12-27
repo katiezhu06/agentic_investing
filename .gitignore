@@ -16,7 +16,3 @@ venv/
 
 # Local run history and logs
 /data/
-
-# React build and dependencies
-/frontend/node_modules/
-/frontend/dist/

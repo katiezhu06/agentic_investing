@@ -25,7 +25,8 @@ def _decimal(value, field, *, optional=False):
     return number
 
 
-def _account_summary(client):
+def load_portfolio():
+    """Return cash and equity holdings for a locally configured account."""
     settings = get_settings()
     if not settings.dry_run or settings.live_trading:
         raise ValueError("Portfolio inspection requires DRY_RUN=true and LIVE_TRADING=false.")
@@ -33,6 +34,7 @@ def _account_summary(client):
     if not account:
         raise ValueError("Set ROBINHOOD_ACCOUNT_NUMBER in your local .env before reading holdings.")
 
+    client = RobinhoodClient()
     accounts = client.get_accounts()
     if not any(isinstance(row, dict) and row.get("account_number") == account for row in accounts):
         raise ValueError("The configured account was not found in the signed-in Robinhood accounts.")
@@ -52,19 +54,6 @@ def _account_summary(client):
         "total_value": _decimal(summary["total_value"], "total_value"),
         "positions": [],
     }
-    return account, portfolio
-
-
-def load_portfolio_summary(*, client=None):
-    """Read account totals without looking up positions or quotes."""
-    _, portfolio = _account_summary(client if client is not None else RobinhoodClient())
-    return portfolio
-
-
-def load_portfolio(*, client=None, include_quotes=True):
-    """Return cash and equity holdings for a locally configured account."""
-    client = client if client is not None else RobinhoodClient()
-    account, portfolio = _account_summary(client)
 
     positions = portfolio["positions"]
     for row in client.get_equity_positions(account):
@@ -81,12 +70,6 @@ def load_portfolio(*, client=None, include_quotes=True):
             "quantity": quantity,
             "average_cost": _decimal(row.get("average_buy_price"), "average_buy_price", optional=True),
         })
-        name = row.get("name") or row.get("display_name")
-        if isinstance(name, str) and name.strip():
-            positions[-1]["name"] = name.strip()
-
-    if not include_quotes:
-        return portfolio
 
     symbols = list(dict.fromkeys(position["symbol"] for position in positions))
     quotes = client.get_equity_quotes(symbols) if symbols else {}
