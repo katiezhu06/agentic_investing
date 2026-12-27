@@ -4,6 +4,8 @@ from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import call, patch
 
+from requests import Timeout
+
 from src.data.portfolio_data import load_portfolio, main
 from src.data.robinhood_client import RobinhoodClient
 
@@ -50,6 +52,35 @@ class PortfolioReadTests(unittest.TestCase):
         self.assertEqual(second["market_value"], Decimal("62.50"))
         self.assertIsNone(second["average_cost"])
 
+    def test_quote_timeout_preserves_holdings_and_balances_in_cli(self):
+        self.tool.side_effect = [
+            self.accounts, self.summary,
+            {"positions": [{"symbol": "MSFT", "quantity": "2", "average_buy_price": "80.19"}]},
+            Timeout("private connection details"),
+        ]
+        with (
+            patch("sys.stdout", new_callable=StringIO) as output,
+            patch("sys.stderr", new_callable=StringIO) as errors,
+        ):
+            main(["--details"])
+        self.assertIn("Cash: 40.70 USD", output.getvalue())
+        self.assertIn("Buying power: 65.80 USD", output.getvalue())
+        self.assertIn("MSFT  2  80.19  N/A  N/A", output.getvalue())
+        self.assertIn("quote request failed", errors.getvalue())
+        self.assertNotIn("private connection details", errors.getvalue())
+
+    def test_null_account_result_prints_a_clean_cli_error(self):
+        client = RobinhoodClient()
+        with (
+            patch("src.data.portfolio_data.RobinhoodClient", return_value=client),
+            patch.object(client, "_with_token_retry", return_value={"result": None}),
+            patch("sys.stderr", new_callable=StringIO) as errors,
+            self.assertRaises(SystemExit) as exit_status,
+        ):
+            main([])
+        self.assertEqual(exit_status.exception.code, 1)
+        self.assertIn("Robinhood tool get_accounts returned an invalid MCP result", errors.getvalue())
+
     def test_unconfigured_or_unsafe_mode_makes_no_requests(self):
         for account, dry, live in [(None, True, False), ("selected", False, False), ("selected", False, True)]:
             with self.subTest(account=account, dry=dry, live=live):
@@ -94,6 +125,22 @@ class PortfolioReadTests(unittest.TestCase):
         self.tool.side_effect = [self.accounts, self.summary, page, page]
         with self.assertRaisesRegex(RuntimeError, "cursor"):
             load_portfolio()
+
+    def test_failed_quote_batch_preserves_other_batches(self):
+        symbols = [f"TEST{i}" for i in range(41)]
+        self.tool.side_effect = [
+            {"results": [{"symbol": symbols[0], "quote": {"last_trade_price": "15"}}]},
+            RuntimeError("private broker details"),
+            {"results": [{"symbol": symbols[-1], "quote": {"last_trade_price": "42"}}]},
+        ]
+        with self.assertLogs("src.data.robinhood_client", level="WARNING") as logs:
+            quotes = self.client.get_equity_quotes(symbols)
+        self.assertEqual(quotes, {
+            symbols[0]: {"last_trade_price": "15"},
+            symbols[-1]: {"last_trade_price": "42"},
+        })
+        self.assertNotIn("private broker details", str(logs.output))
+        self.assertEqual(self.tool.call_count, 3)
 
     def test_quote_batches_cover_every_symbol(self):
         symbols = [f"TEST{i}" for i in range(21)]

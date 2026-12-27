@@ -110,6 +110,34 @@ class SchedulerTests(unittest.TestCase):
         log_file = self.settings.data_dir / "logs" / "2026-12-28.log"
         self.assertIn("Analysis complete", log_file.read_text(encoding="utf-8"))
 
+    def test_crashed_schedule_is_closed_and_retried_only_after_lock_is_free(self):
+        now = instant("2026-12-28T21:00:00+00:00")
+        day = now.date()
+        result = {
+            "symbol": "AAPL", "total_score": 40, "max_score": 60,
+            "fundamental": {}, "technical": {}, "market": {},
+        }
+        with storage.analysis_lock():
+            original = storage.start_run("schedule", scheduled_date=day)
+            self.assertIsNone(scheduler.run_scheduled(now=now))
+            self.assertEqual(storage.get_run(original)["status"], "running")
+
+        with (
+            patch("src.main.get_watchlist", return_value=["AAPL"]),
+            patch("src.main.run_watchlist", return_value=[result]) as score,
+        ):
+            retried = scheduler.run_scheduled(now=now)
+            self.assertIsNotNone(retried)
+            self.assertEqual(retried["status"], "success")
+            self.assertNotEqual(retried["id"], original)
+            self.assertEqual(retried["scheduled_date"], day.isoformat())
+            self.assertIsNone(scheduler.run_scheduled(now=now))
+            score.assert_called_once()
+        previous = storage.get_run(original)
+        self.assertEqual(previous["status"], "failed")
+        self.assertTrue(previous["finished_at"])
+        self.assertIn("interrupt", previous["error"].lower())
+
     def test_failure_is_saved_and_not_retried_on_same_date(self):
         with patch("src.main.get_watchlist", side_effect=ValueError("test failure")) as watchlist:
             result = scheduler.run_scheduled(now=instant("2026-12-28T21:00:00+00:00"))

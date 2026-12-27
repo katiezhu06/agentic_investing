@@ -234,11 +234,13 @@ class RobinhoodClient:
 
         result = self._with_token_retry(request)
 
-        if not result or "error" in result:
+        if not isinstance(result, dict) or not result or "error" in result:
             logger.error("Robinhood tool %s failed", name)
             raise RuntimeError(f"Robinhood tool {name} failed")
 
         payload = result.get("result", result)
+        if not isinstance(payload, dict):
+            raise RuntimeError(f"Robinhood tool {name} returned an invalid MCP result")
 
         if payload.get("isError"):
             logger.error("Robinhood tool %s returned an error", name)
@@ -255,7 +257,12 @@ class RobinhoodClient:
         if payload.get("structuredContent") is not None:
             return payload["structuredContent"]
 
-        for item in payload.get("content") or []:
+        content = payload.get("content") or []
+        if not isinstance(content, list):
+            raise RuntimeError("Robinhood returned invalid MCP content")
+        for item in content:
+            if not isinstance(item, dict):
+                raise RuntimeError("Robinhood returned an invalid MCP content item")
             if item.get("type") == "text" and item.get("text"):
                 try:
                     return json.loads(item["text"])
@@ -299,7 +306,12 @@ class RobinhoodClient:
         quotes = {}
         for start in range(0, len(symbols), 20):
             batch = symbols[start:start + 20]
-            data = self.call_tool("get_equity_quotes", {"symbols": batch})
+            try:
+                data = self.call_tool("get_equity_quotes", {"symbols": batch})
+            except (requests.RequestException, RuntimeError):
+                # Quotes are optional. Keep other batches and never log request details.
+                logger.warning("Robinhood quote request failed for %d symbols", len(batch))
+                continue
             if not isinstance(data, dict) or "results" not in data:
                 raise RuntimeError("Robinhood returned an invalid quote response")
             rows = data["results"]

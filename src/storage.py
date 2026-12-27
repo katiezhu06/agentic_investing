@@ -129,19 +129,36 @@ def _find_run(store, run_id):
     return None
 
 
+def _latest_scheduled_run(store, day):
+    # A recovery records the interrupted attempt and its replacement together.
+    # Only the newest attempt determines whether the date is finished.
+    date_key = day.isoformat()
+    return next(
+        (run for run in reversed(store.get("runs", [])) if run.get("scheduled_date") == date_key),
+        None,
+    )
+
+
 def has_scheduled_run(day, *, finished_only=False):
     with _storage_lock():
         store = _read_json(get_runs_path(), _empty_store())
-        date_key = day.isoformat()
-        return any(
-            run.get("scheduled_date") == date_key
-            and (not finished_only or run.get("status") in {"success", "failed"})
-            for run in store.get("runs", [])
-        )
+        run = _latest_scheduled_run(store, day)
+        return run is not None and (not finished_only or run["status"] in {"success", "failed"})
 
 
 def start_run(trigger_source="manual", *, scheduled_date=None):
+    """Called under the analysis lock, so any previous running attempt is stale."""
     with _edit_store() as store:
+        if scheduled_date is not None:
+            previous = _latest_scheduled_run(store, scheduled_date)
+            if previous is not None:
+                if previous["status"] != "running":
+                    return None
+                previous["status"] = "failed"
+                previous["finished_at"] = _utc_now()
+                previous["error"] = "Scheduled analysis interrupted before completion."
+                logger.warning("Recovering interrupted scheduled run %s", previous["id"])
+
         run_id = store["next_id"]
         store["next_id"] = run_id + 1
         run = {

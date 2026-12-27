@@ -12,7 +12,7 @@ from src.analysis.investment_score import (
 from src.analysis.market_analysis import load_shared_market_score
 from src.data.watchlist import get_watchlist
 from src.logging_setup import setup_logging
-from src.storage import analysis_lock, has_scheduled_run, save_run_failure, save_run_success, start_run
+from src.storage import analysis_lock, save_run_failure, save_run_success, start_run
 
 
 logger = logging.getLogger(__name__)
@@ -157,9 +157,6 @@ def run_analysis(trigger_source="manual", include_news=False, *, scheduled_date=
         return None
 
     try:
-        if scheduled_date is not None and has_scheduled_run(scheduled_date):
-            logger.info("Skipping scheduled run: %s was already attempted", scheduled_date)
-            return None
         return _run_analysis(trigger_source, include_news, scheduled_date)
     finally:
         lock.release()
@@ -178,6 +175,9 @@ def _run_analysis(trigger_source, include_news, scheduled_date):
     )
 
     run_id = start_run(trigger_source, scheduled_date=scheduled_date)
+    if run_id is None:
+        logger.info("Skipping scheduled run: %s already finished", scheduled_date)
+        return None
     watchlist = None
 
     try:
