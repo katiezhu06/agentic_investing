@@ -3,6 +3,7 @@ import logging
 import unittest
 from dataclasses import replace
 from datetime import datetime
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -31,15 +32,39 @@ class SchedulerTests(unittest.TestCase):
         self.addCleanup(lambda: [handler.close() for handler in root.handlers])
 
     def test_calendar_skips_early_weekend_and_exchange_holiday(self):
-        for value in (
-            "2026-12-28T20:44:00+00:00",  # 12:44 PST on Monday
-            "2026-12-27T21:00:00+00:00",  # Sunday
-            "2026-04-03T20:00:00+00:00",  # Good Friday (NYSE closed)
+        for value, reason in (
+            ("2026-12-28T20:44:00+00:00", "before RUN_TIME"),
+            ("2026-12-27T21:00:00+00:00", "weekend"),
+            ("2026-04-03T20:00:00+00:00", "NYSE closed"),
         ):
-            with self.subTest(value=value), patch("src.main.run_analysis") as analysis:
+            with (
+                self.subTest(value=value),
+                patch("src.main.run_analysis") as analysis,
+                self.assertLogs(scheduler.__name__, level="DEBUG") as logs,
+            ):
                 self.assertIsNone(scheduler.run_scheduled(now=instant(value)))
                 analysis.assert_not_called()
+                self.assertTrue(logs.output[0].endswith(f": {reason}"))
         self.assertFalse((self.settings.data_dir / "runs.json").exists())
+
+    def test_cli_logs_skip_reason_only_at_debug_level(self):
+        fixed_time = instant("2026-12-27T21:00:00+00:00")
+        for level in ("DEBUG", "INFO"):
+            with (
+                self.subTest(level=level),
+                patch("config._SETTINGS", replace(self.settings, log_level=level)),
+                patch.object(scheduler, "datetime") as clock,
+                patch("sys.stderr", new_callable=StringIO) as stderr,
+            ):
+                clock.now.return_value = fixed_time
+                self.assertEqual(scheduler.main([]), 0)
+                self.assertEqual("weekend" in stderr.getvalue(), level == "DEBUG")
+                # Model the next CLI invocation with a fresh root logger.
+                for handler in logging.getLogger().handlers[:]:
+                    logging.getLogger().removeHandler(handler)
+                    handler.close()
+        self.assertFalse((self.settings.data_dir / "runs.json").exists())
+        self.assertFalse((self.settings.data_dir / "logs").exists())
 
     def test_dst_and_check_only(self):
         with patch("src.main.run_analysis") as analysis, patch("builtins.print") as output:
