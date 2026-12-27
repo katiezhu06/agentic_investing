@@ -200,6 +200,40 @@ MSFT    28                 12               10            N/A         50/60 (par
 
 Totals use each row's `max_score`: `/80` when market and news are both available, `/70` when only news is available, `/60` when only market is available, and `/50` when neither is available. Requested but unavailable components are marked `(partial)` and shown as `N/A`, not as a neutral score.
 
+### Local browser dashboard
+
+From the repository root, install the base dependencies and start the demo:
+
+```bash
+python -m pip install -r requirements.txt
+python -m src.web
+```
+
+Open [the local dashboard](http://127.0.0.1:8000). Select a ticker to inspect its
+score breakdown and sample headlines, or try spending $500 or $1,000 in the
+portfolio simulator. The dashboard uses synthetic watchlist inputs and
+`examples/sample_portfolio.csv` for a repeatable demo. It runs offline without
+API keys or a FinBERT download. Use `python -m src.web --port 8001` if the default
+port is occupied.
+
+### Standalone portfolio purchase simulator
+
+From the repository root, run:
+
+```bash
+python -m src.analysis.portfolio_fit --holdings examples/sample_portfolio.csv --ticker NVDA --amount 1000
+```
+
+The CSV uses `symbol,sector,market_value` and one `CASH` row. The ticker must
+already be in the portfolio, and the purchase amount must be positive and no
+greater than available cash. Cash counts toward total portfolio value but not
+toward any stock sector.
+
+The sample reallocates 1,000 from cash to NVDA, leaving the total at 10,000.
+NVDA goes from 15.0% to 25.0%, Information Technology from 70.0% to 80.0%, and
+cash from 10.0% to 0.0%. The simulation runs locally, leaves the CSV unchanged,
+and does not affect the watchlist or investment scores.
+
 ⸻
 
 Development Roadmap

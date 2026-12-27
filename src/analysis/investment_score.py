@@ -52,17 +52,19 @@ def calculate_investment_score(symbol, market=None, include_news=False):
 
     technical = calculate_technical_score(usable_history)
 
-    market_available = market is not None
-
     news = None
-    news_available = False
-
     if include_news:
         from src.analysis.news_analysis import calculate_news_score
 
         news = calculate_news_score(symbol)
-        news_available = bool(news and news.get("available") and news.get("news_score") is not None)
 
+    return combine_investment_scores(symbol, fundamental, technical, market, news, include_news)
+
+
+def combine_investment_scores(symbol, fundamental, technical, market, news, include_news):
+    """Combine measured components for either the live CLI or the local demo."""
+    market_available = market is not None
+    news_available = bool(news and news.get("available") and news.get("news_score") is not None)
     total_score = (
         fundamental["fundamental_score"]
         +

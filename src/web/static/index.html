@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore watchlist scores and simulate purchases with a sample portfolio.">
+  <title>Agentic Investing — Investment dashboard</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#overview">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span>Agentic<span class="brand-sub">Investing</span></span>
+    </a>
+    <nav aria-label="Dashboard">
+      <a href="#overview" class="nav-active"><span class="nav-icon grid-icon" aria-hidden="true"></span>Overview</a>
+      <a href="#portfolio"><span class="nav-icon portfolio-icon" aria-hidden="true"></span>Portfolio simulator</a>
+    </nav>
+  </aside>
+
+  <main id="overview" class="workspace">
+    <header class="page-header">
+      <div>
+        <h1>Investment dashboard</h1>
+        <p>Review stock scores and see how a purchase changes your portfolio.</p>
+      </div>
+      <span class="data-label"><span aria-hidden="true"></span>Sample data</span>
+    </header>
+    <p class="error" id="dashboard-error" role="alert" hidden></p>
+
+    <section class="metrics" aria-label="Dashboard summary">
+      <div class="metric">
+        <p>Watchlist</p>
+        <strong id="metric-count">—</strong>
+        <span>U.S. stocks</span>
+      </div>
+      <div class="metric">
+        <p>Highest watchlist score</p>
+        <strong id="metric-best">—</strong>
+        <span id="metric-best-name">—</span>
+      </div>
+      <div class="metric">
+        <p>Sample portfolio value</p>
+        <strong id="metric-value">—</strong>
+        <span id="metric-cash">—</span>
+      </div>
+    </section>
+
+    <div class="watchlist-layout">
+      <section class="panel watchlist" aria-labelledby="watchlist-title">
+        <header class="panel-heading">
+          <h2 id="watchlist-title">Watchlist scores</h2>
+          <p>Select a stock to see its breakdown.</p>
+        </header>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Company</th>
+                <th scope="col">Fundamental <span>/30</span></th>
+                <th scope="col">Technical <span>/20</span></th>
+                <th scope="col">Market <span>/10</span></th>
+                <th scope="col">News <span>/20</span></th>
+                <th scope="col">Total <span>/80</span></th>
+              </tr>
+            </thead>
+            <tbody id="watchlist-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel detail" aria-labelledby="detail-title">
+        <header class="panel-heading detail-header">
+          <div>
+            <h2 id="detail-title">Score breakdown</h2>
+            <p id="detail-company">—</p>
+          </div>
+          <span class="detail-score" id="detail-score">—</span>
+        </header>
+        <div id="score-bars" class="score-bars"></div>
+        <details class="news-details">
+          <summary>Sample headlines <span id="headline-count"></span></summary>
+          <ul id="headlines"></ul>
+        </details>
+      </section>
+    </div>
+
+    <section class="panel simulator" id="portfolio" aria-labelledby="portfolio-title">
+      <header class="panel-heading">
+        <h2 id="portfolio-title">Portfolio simulator</h2>
+        <p>See how spending cash on a stock you already hold changes your exposure.</p>
+      </header>
+      <div class="simulator-layout">
+        <form id="simulation-form" class="simulation-form">
+          <label for="ticker">Stock</label>
+          <div class="select-wrap"><select id="ticker" name="ticker" required></select></div>
+          <label for="amount">Purchase amount</label>
+          <div class="amount-wrap">
+            <span aria-hidden="true">$</span>
+            <input id="amount" name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" value="1000" required>
+          </div>
+          <button class="primary" type="submit">Simulate purchase</button>
+          <p id="simulation-error" class="error" role="alert" hidden></p>
+        </form>
+        <div class="exposure">
+          <div class="exposure-header">
+            <h3>Portfolio exposure</h3>
+            <div class="legend"><span>Before</span><span>After</span></div>
+          </div>
+          <div id="exposure-rows" aria-live="polite"></div>
+          <p class="exposure-note" id="exposure-note"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
