@@ -244,21 +244,23 @@ class RobinhoodClient:
             logger.error("Robinhood tool %s returned an error", name)
             raise RuntimeError(f"Robinhood tool {name} returned an error")
 
-        if "structuredContent" in payload:
+        payload = self._tool_content(payload)
+        if isinstance(payload, dict) and "data" in payload:
+            return payload["data"]
+        return payload
+
+    @staticmethod
+    def _tool_content(payload):
+        """Read the same Robinhood response envelope from either MCP format."""
+        if payload.get("structuredContent") is not None:
             return payload["structuredContent"]
 
-        content = payload.get("content") or []
-        for item in content:
+        for item in payload.get("content") or []:
             if item.get("type") == "text" and item.get("text"):
-                text = item["text"]
                 try:
-                    parsed = json.loads(text)
+                    return json.loads(item["text"])
                 except json.JSONDecodeError:
-                    return {"text": text}
-                if isinstance(parsed, dict) and "data" in parsed:
-                    return parsed["data"]
-                return parsed
-
+                    return {"text": item["text"]}
         return payload
 
     def get_watchlists(self):

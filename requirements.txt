@@ -1,6 +1,8 @@
+exchange-calendars>=4.10,<5
 filelock>=3.16,<5
 numpy==2.5.5
 pandas==3.1.2
 python-dotenv==1.2.5
 requests==2.34.2
+tzdata
 yfinance==1.9.0

@@ -1,3 +1,4 @@
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -13,6 +14,35 @@ def response(status=200, body=None, session_id=None):
 
 INITIALIZED = {"jsonrpc": "2.0", "result": {"protocolVersion": "2025-03-26"}}
 WATCHLISTS = {"jsonrpc": "2.0", "result": {"structuredContent": {"watchlists": []}}}
+
+
+class RobinhoodWatchlistTests(unittest.TestCase):
+    def test_structured_and_text_results_read_the_same_watchlist(self):
+        lists = {"watchlists": [{"id": "example-list"}]}
+        items = {"items": [{"object_type": "instrument", "symbol": "AAPL"}]}
+        for mode in ("structured", "text", "direct"):
+            with self.subTest(mode=mode):
+                responses = []
+                for data in (lists, items):
+                    envelope = {"data": data, "guide": "Example"}
+                    if mode == "text":
+                        result = {"content": [{"type": "text", "text": json.dumps(envelope)}]}
+                    else:
+                        result = {"structuredContent": data if mode == "direct" else envelope}
+                    responses.append({"jsonrpc": "2.0", "result": result})
+
+                client = RobinhoodClient()
+                with patch.object(client, "_with_token_retry", side_effect=responses):
+                    watchlist = client.get_watchlists()[0]
+                    self.assertEqual(client.get_watchlist_items(watchlist["id"]), items["items"])
+
+    def test_unexpected_structure_still_fails(self):
+        client = RobinhoodClient()
+        reply = {"result": {"structuredContent": {"data": {"other": []}}}}
+        with patch.object(client, "_with_token_retry", return_value=reply):
+            with self.assertLogs("src.data.robinhood_client", level="ERROR"):
+                with self.assertRaisesRegex(RuntimeError, "unexpected payload"):
+                    client.get_watchlists()
 
 
 class RobinhoodRefreshTests(unittest.TestCase):
