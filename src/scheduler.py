@@ -10,7 +10,7 @@ import exchange_calendars
 from config import get_settings
 from src import main as analysis_cli
 from src.logging_setup import setup_logging
-from src.storage import has_scheduled_run
+from src.storage import scheduled_date_is_done
 
 
 logger = logging.getLogger(__name__)
@@ -34,7 +34,7 @@ def _skip_reason(local_now, settings):
 
 
 def run_scheduled(*, now=None, include_news=False, check_only=False):
-    """Run at most one scheduled analysis per date in the configured timezone."""
+    """Run today's scheduled analysis, retrying failed attempts up to the cap."""
     settings = get_settings()
     try:
         zone = ZoneInfo(settings.timezone)
@@ -46,10 +46,10 @@ def run_scheduled(*, now=None, include_news=False, check_only=False):
     local_now = datetime.now(zone) if now is None else now.astimezone(zone)
     day = local_now.date()
 
-    # Completed attempts are quiet on later ticks. The shared run guard still
-    # rechecks history under lock before starting any analysis.
+    # Success or three failed attempts are quiet on later ticks. The shared
+    # run guard still rechecks history under lock before starting analysis.
     if not check_only and local_now.time() >= time.fromisoformat(settings.run_time):
-        if has_scheduled_run(day, finished_only=True):
+        if scheduled_date_is_done(day):
             return None
 
     reason = _skip_reason(local_now, settings)

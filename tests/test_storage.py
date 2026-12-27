@@ -7,6 +7,8 @@ from threading import Barrier
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from datetime import date
+
 from src import storage
 
 
@@ -58,3 +60,18 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(runs_path.read_bytes(), before)
         self.assertEqual(list(self.data_dir.glob("*.tmp")), [])
         self.assertEqual(storage.get_run(run_id)["status"], "running")
+
+    def test_failed_scheduled_run_can_retry_until_attempt_limit(self):
+        day = date(2026, 12, 28)
+
+        for _ in range(storage.SCHEDULED_MAX_ATTEMPTS):
+            run_id = storage.start_run("schedule", scheduled_date=day)
+            self.assertIsNotNone(run_id)
+            storage.save_run_failure(run_id, "test failure")
+
+        self.assertIsNone(storage.start_run("schedule", scheduled_date=day))
+        self.assertTrue(storage.scheduled_date_is_done(day))
+        self.assertEqual(
+            len(json.loads(storage.get_runs_path().read_text(encoding="utf-8"))["runs"]),
+            storage.SCHEDULED_MAX_ATTEMPTS,
+        )

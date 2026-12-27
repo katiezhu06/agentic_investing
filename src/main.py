@@ -176,7 +176,7 @@ def _run_analysis(trigger_source, include_news, scheduled_date):
 
     run_id = start_run(trigger_source, scheduled_date=scheduled_date)
     if run_id is None:
-        logger.info("Skipping scheduled run: %s already finished", scheduled_date)
+        logger.info("Skipping scheduled run: %s has no remaining attempts", scheduled_date)
         return None
     watchlist = None
 

@@ -270,11 +270,13 @@ python -m src.scheduler         # Run one scheduler tick, then exit
 Configure the OS to call the second command once a minute. The Python entry
 point checks the configured timezone and can catch up later that same day if
 the machine was asleep. It does not backfill earlier dates. Manual and scheduled
-runs share a lock to prevent overlap. A saved success or failure ends automatic
-attempts for that date. Use `python -m src.main` to retry manually. If the
-process exits while its record is still `running`, the next due tick that
-acquires the analysis lock marks it as interrupted (`failed`) and starts a
-fresh attempt for that same day.
+runs share a lock to prevent overlap. A saved success ends automatic attempts
+for that date. A saved failure is retried on later due ticks, up to 3 scheduled
+attempts for that date. After the third failure, use `python -m src.main` to
+retry manually. If the process exits while its record is still `running`, the
+next due tick that acquires the analysis lock marks it as interrupted
+(`failed`) and starts a fresh attempt for that same day, counting the
+interrupted record toward the 3-attempt limit.
 Scheduled attempts log to the console and `data/logs/YYYY-MM-DD.log`, and
 their results are stored in `data/runs.json`. Add `--news` to the scheduled
 command if you want the optional news score. To see timing and calendar skip

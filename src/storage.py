@@ -12,6 +12,7 @@ from config import get_settings
 
 
 logger = logging.getLogger(__name__)
+SCHEDULED_MAX_ATTEMPTS = 3
 
 
 def _utc_now():
@@ -139,11 +140,35 @@ def _latest_scheduled_run(store, day):
     )
 
 
+def _scheduled_attempt_count(store, day):
+    date_key = day.isoformat()
+    return sum(1 for run in store.get("runs", []) if run.get("scheduled_date") == date_key)
+
+
+def _scheduled_date_is_done(store, day):
+    previous = _latest_scheduled_run(store, day)
+    if previous is None:
+        return False
+    if previous["status"] == "success":
+        return True
+    return (
+        previous["status"] == "failed"
+        and _scheduled_attempt_count(store, day) >= SCHEDULED_MAX_ATTEMPTS
+    )
+
+
 def has_scheduled_run(day, *, finished_only=False):
     with _storage_lock():
         store = _read_json(get_runs_path(), _empty_store())
-        run = _latest_scheduled_run(store, day)
-        return run is not None and (not finished_only or run["status"] in {"success", "failed"})
+        if finished_only:
+            return _scheduled_date_is_done(store, day)
+        return _latest_scheduled_run(store, day) is not None
+
+
+def scheduled_date_is_done(day):
+    """True when the date already succeeded or used all scheduled attempts."""
+    with _storage_lock():
+        return _scheduled_date_is_done(_read_json(get_runs_path(), _empty_store()), day)
 
 
 def start_run(trigger_source="manual", *, scheduled_date=None):
@@ -152,12 +177,13 @@ def start_run(trigger_source="manual", *, scheduled_date=None):
         if scheduled_date is not None:
             previous = _latest_scheduled_run(store, scheduled_date)
             if previous is not None:
-                if previous["status"] != "running":
+                if previous["status"] == "running":
+                    previous["status"] = "failed"
+                    previous["finished_at"] = _utc_now()
+                    previous["error"] = "Scheduled analysis interrupted before completion."
+                    logger.warning("Recovering interrupted scheduled run %s", previous["id"])
+                if _scheduled_date_is_done(store, scheduled_date):
                     return None
-                previous["status"] = "failed"
-                previous["finished_at"] = _utc_now()
-                previous["error"] = "Scheduled analysis interrupted before completion."
-                logger.warning("Recovering interrupted scheduled run %s", previous["id"])
 
         run_id = store["next_id"]
         store["next_id"] = run_id + 1

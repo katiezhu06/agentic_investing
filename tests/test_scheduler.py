@@ -138,14 +138,63 @@ class SchedulerTests(unittest.TestCase):
         self.assertTrue(previous["finished_at"])
         self.assertIn("interrupt", previous["error"].lower())
 
-    def test_failure_is_saved_and_not_retried_on_same_date(self):
-        with patch("src.main.get_watchlist", side_effect=ValueError("test failure")) as watchlist:
-            result = scheduler.run_scheduled(now=instant("2026-12-28T21:00:00+00:00"))
-            self.assertIsNone(scheduler.run_scheduled(now=instant("2026-12-28T21:01:00+00:00")))
-            watchlist.assert_called_once()
+    def test_third_interrupted_attempt_is_closed_without_a_fourth_run(self):
+        now = instant("2026-12-28T21:00:00+00:00")
+        day = now.date()
 
-        self.assertEqual(result["status"], "failed")
+        for _ in range(storage.SCHEDULED_MAX_ATTEMPTS - 1):
+            run_id = storage.start_run("schedule", scheduled_date=day)
+            storage.save_run_failure(run_id, "test failure")
+
+        original = storage.start_run("schedule", scheduled_date=day)
+        with patch("src.main.get_watchlist") as watchlist:
+            self.assertIsNone(scheduler.run_scheduled(now=now))
+            watchlist.assert_not_called()
+
+        previous = storage.get_run(original)
+        self.assertEqual(previous["status"], "failed")
+        self.assertIn("interrupt", previous["error"].lower())
+        runs = json.loads(storage.get_runs_path().read_text(encoding="utf-8"))["runs"]
+        self.assertEqual(len(runs), storage.SCHEDULED_MAX_ATTEMPTS)
+        self.assertTrue(storage.scheduled_date_is_done(day))
+
+    def test_failure_is_retried_up_to_three_attempts_on_same_date(self):
+        with patch("src.main.get_watchlist", side_effect=ValueError("test failure")) as watchlist:
+            first = scheduler.run_scheduled(now=instant("2026-12-28T21:00:00+00:00"))
+            second = scheduler.run_scheduled(now=instant("2026-12-28T21:01:00+00:00"))
+            third = scheduler.run_scheduled(now=instant("2026-12-28T21:02:00+00:00"))
+            fourth = scheduler.run_scheduled(now=instant("2026-12-28T21:03:00+00:00"))
+            self.assertEqual(watchlist.call_count, 3)
+
+        self.assertEqual(first["status"], "failed")
+        self.assertEqual(second["status"], "failed")
+        self.assertEqual(third["status"], "failed")
+        self.assertIsNone(fourth)
+        runs = json.loads(storage.get_runs_path().read_text(encoding="utf-8"))["runs"]
+        self.assertEqual(len(runs), 3)
+        self.assertEqual([run["scheduled_date"] for run in runs], ["2026-12-28"] * 3)
         self.assertEqual(storage.get_latest_run()["error"], "test failure")
+
+    def test_success_after_a_failed_attempt_ends_retries_for_that_date(self):
+        result = {
+            "symbol": "AAPL", "total_score": 40, "max_score": 60,
+            "fundamental": {}, "technical": {}, "market": {},
+        }
+        with (
+            patch("src.main.get_watchlist", side_effect=[ValueError("test failure"), ["AAPL"]]) as watchlist,
+            patch("src.main.run_watchlist", return_value=[result]) as score,
+        ):
+            failed = scheduler.run_scheduled(now=instant("2026-12-28T21:00:00+00:00"))
+            succeeded = scheduler.run_scheduled(now=instant("2026-12-28T21:01:00+00:00"))
+            later = scheduler.run_scheduled(now=instant("2026-12-28T21:02:00+00:00"))
+            self.assertEqual(watchlist.call_count, 2)
+            score.assert_called_once_with(["AAPL"], include_news=False)
+
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(succeeded["status"], "success")
+        self.assertIsNone(later)
+        runs = json.loads(storage.get_runs_path().read_text(encoding="utf-8"))["runs"]
+        self.assertEqual(len(runs), 2)
 
     def test_manual_and_scheduled_runs_share_the_overlap_lock(self):
         with storage.analysis_lock(), patch("src.main.get_watchlist") as watchlist:
