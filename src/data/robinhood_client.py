@@ -263,6 +263,59 @@ class RobinhoodClient:
                     return {"text": item["text"]}
         return payload
 
+    def get_accounts(self):
+        data = self.call_tool("get_accounts")
+        if not isinstance(data, dict) or not isinstance(data.get("accounts"), list):
+            raise RuntimeError("Robinhood returned an invalid account list")
+        return data["accounts"]
+
+    def get_portfolio(self, account_number):
+        data = self.call_tool("get_portfolio", {"account_number": account_number})
+        if not isinstance(data, dict) or "cash" not in data or "total_value" not in data:
+            raise RuntimeError("Robinhood returned an invalid portfolio summary")
+        return data
+
+    def get_equity_positions(self, account_number):
+        arguments = {"account_number": account_number, "nonzero": True}
+        positions = []
+        seen = set()
+        while True:
+            page = self.call_tool("get_equity_positions", arguments)
+            if not isinstance(page, dict) or "positions" not in page:
+                raise RuntimeError("Robinhood returned an invalid positions page")
+            rows = page["positions"]
+            if rows is not None and not isinstance(rows, list):
+                raise RuntimeError("Robinhood returned invalid positions")
+            positions.extend(rows or [])
+            cursor = page.get("next")
+            if cursor is None or cursor == "":
+                return positions
+            if not isinstance(cursor, str) or cursor in seen:
+                raise RuntimeError("Robinhood returned an invalid or repeated positions cursor")
+            seen.add(cursor)
+            arguments = {**arguments, "cursor": cursor}
+
+    def get_equity_quotes(self, symbols):
+        quotes = {}
+        for start in range(0, len(symbols), 20):
+            batch = symbols[start:start + 20]
+            data = self.call_tool("get_equity_quotes", {"symbols": batch})
+            if not isinstance(data, dict) or "results" not in data:
+                raise RuntimeError("Robinhood returned an invalid quote response")
+            rows = data["results"]
+            if rows is not None and not isinstance(rows, list):
+                raise RuntimeError("Robinhood returned invalid quotes")
+            for row in rows or []:
+                if not isinstance(row, dict) or row.get("symbol") not in batch:
+                    raise RuntimeError("Robinhood returned an unexpected quote symbol")
+                quote = row.get("quote")
+                if quote is not None and not isinstance(quote, dict):
+                    raise RuntimeError("Robinhood returned an invalid stock quote")
+                if quote and quote.get("symbol", row["symbol"]) != row["symbol"]:
+                    raise RuntimeError("Robinhood returned a mismatched quote")
+                quotes[row["symbol"]] = quote or {}
+        return quotes
+
     def get_watchlists(self):
         data = self.call_tool("get_watchlists")
         watchlists = data.get("watchlists") if isinstance(data, dict) else None

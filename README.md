@@ -231,6 +231,25 @@ MSFT    28                 12               10            N/A         50/60 (par
 
 Totals use each row's `max_score`: `/80` when market and news are both available, `/70` when only news is available, `/60` when only market is available, and `/50` when neither is available. Requested but unavailable components are marked `(partial)` and shown as `N/A`, not as a neutral score.
 
+### Read-only Robinhood portfolio (Phase 2)
+
+After signing in, set `ROBINHOOD_ACCOUNT_NUMBER` in your local, gitignored
+`.env` to the brokerage account you want to inspect. Keep `DRY_RUN=true` and
+`LIVE_TRADING=false`. The command verifies the selected account with
+`get_accounts` before reading balances or positions.
+
+```bash
+python -m src.data.portfolio_data            # Position and missing-quote counts
+python -m src.data.portfolio_data --details  # Show private amounts and tickers locally
+```
+
+The portfolio command reads cash, buying power, and total account value from
+`get_portfolio`. It loads stock and ETF positions with `get_equity_positions`
+and estimates each position's value using the last regular-session trade from
+`get_equity_quotes`. Missing prices and costs appear as `N/A`. Account totals
+can include other asset classes. This command keeps the snapshot in memory.
+The scheduled analysis continues to use the Robinhood watchlist.
+
 ### Daily background schedule
 
 The scheduler runs the same read-only analysis as the manual command. In
