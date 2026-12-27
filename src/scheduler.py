@@ -10,7 +10,6 @@ import exchange_calendars
 from config import get_settings
 from src import main as analysis_cli
 from src.logging_setup import setup_logging
-from src.portfolio_snapshots import capture_due_snapshot
 from src.storage import scheduled_date_is_done
 
 
@@ -71,26 +70,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Check timing without scoring or saving a run")
     parser.add_argument("--news", action="store_true", help="Include optional news scoring")
-    parser.add_argument(
-        "--portfolio-snapshot", action="store_true",
-        help="Also capture the account value near the NYSE session midpoint",
-    )
     args = parser.parse_args(argv)
-    snapshot_failed = False
     try:
         if not args.check:
             setup_logging()
-            if args.portfolio_snapshot:
-                try:
-                    capture_due_snapshot()
-                except Exception as error:
-                    snapshot_failed = True
-                    logger.warning("Midpoint snapshot unavailable (%s)", type(error).__name__)
         result = run_scheduled(include_news=args.news, check_only=args.check)
     except Exception:
         logger.exception("Scheduled analysis stopped before returning a run record")
         return 1
-    return int(snapshot_failed or (result is not None and result["status"] != "success"))
+    return int(result is not None and result["status"] != "success")
 
 
 if __name__ == "__main__":

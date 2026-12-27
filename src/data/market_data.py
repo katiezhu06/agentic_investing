@@ -18,17 +18,6 @@ REQUIRED_INFO_FIELDS = (
 )
 
 
-class MarketDataError(ValueError):
-    """A provider failure or validation message safe to display in run history."""
-
-
-def _request_error(source, exc):
-    # Keep provider URLs and other raw request details out of saved records.
-    if "timeout" in type(exc).__name__.lower():
-        return MarketDataError(f"{source} request timed out")
-    return MarketDataError(f"{source} request failed")
-
-
 def _finite_number(value):
     """Convert provider numbers (including numeric strings) or return None."""
     if isinstance(value, bool) or not isinstance(value, (Real, str)):
@@ -48,11 +37,11 @@ def get_stock_info(symbol):
         info = stock.info
     except Exception as exc:
         logger.error("Failed to fetch stock info for %s", symbol)
-        raise _request_error("Stock info", exc) from exc
+        raise RuntimeError(f"Failed to fetch stock info for {symbol}") from exc
 
     if not isinstance(info, dict) or not info:
         logger.error("Yahoo Finance returned no stock info for %s", symbol)
-        raise MarketDataError(f"No stock info returned for {symbol}")
+        raise ValueError(f"No stock info returned for {symbol}")
 
     stock_data = {
         "company": info.get("longName"),
@@ -74,7 +63,7 @@ def get_stock_info(symbol):
 
     invalid_fields = [field for field in REQUIRED_INFO_FIELDS if stock_data[field] is None]
     if invalid_fields:
-        raise MarketDataError(
+        raise ValueError(
             f"Stock info is missing or has invalid fundamentals: {', '.join(invalid_fields)}"
         )
 
@@ -88,8 +77,9 @@ def get_price_history(symbol):
     try:
         stock = yf.Ticker(symbol)
         history = stock.history(period="6mo")
-    except Exception as exc:
-        raise _request_error("Price history", exc) from exc
+    except Exception:
+        logger.error("Failed to fetch price history for %s", symbol)
+        return None
 
     if history is None or history.empty:
         logger.error("No price history returned for %s", symbol)

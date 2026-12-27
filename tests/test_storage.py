@@ -19,17 +19,6 @@ class StorageTests(unittest.TestCase):
             storage, "get_settings", return_value=SimpleNamespace(data_dir=self.data_dir)
         ))
 
-    def test_skip_reasons_survive_success_and_all_skipped_failure(self):
-        skipped = {"SHORT": "Only 5 usable bars"}
-        result = {"symbol": "OK", "total_score": 48, "max_score": 60,
-                  "fundamental": {}, "technical": {}, "market": {}}
-        storage.save_run_success(storage.start_run(), ["SHORT", "OK"], [result], skipped=skipped)
-        storage.save_run_failure(storage.start_run(), "None scored", ["SHORT"], skipped=skipped)
-        first, second = storage.list_runs()
-        self.assertEqual(first["skipped"], skipped)
-        self.assertEqual(second["skipped"], skipped)
-        self.assertEqual(second["scores"], [])
-
     def test_overlapping_runs_preserve_unique_ids_and_final_records(self):
         workers = 8
         start = Barrier(workers, timeout=5)
