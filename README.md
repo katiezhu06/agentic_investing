@@ -254,9 +254,13 @@ or scheduled start is skipped if an analysis is already running. A failed
 scheduled attempt is recorded once for the day; use the manual command to retry.
 Scheduled attempts log to the console and `data/logs/YYYY-MM-DD.log`, and
 their results are stored in `data/runs.json`. Add `--news` to the scheduled
-command if you want the optional news score.
+command if you want the optional news score. To see timing and calendar skip
+reasons, use `--check` or set `LOG_LEVEL=DEBUG`. On macOS, debug output from
+background ticks goes to `data/logs/launchd.stderr.log` with the example setup.
 
-**macOS (launchd).** Copy the example and replace all `/absolute/path/to/agentic_investing`
+**macOS (launchd).** The example `.plist` is a LaunchAgent template. It tells
+macOS to run one scheduler tick every minute; the Python scheduler decides
+whether to start analysis. Copy it and replace all `/absolute/path/to/agentic_investing`
 placeholders in the copy with your repository's absolute path:
 
 ```bash

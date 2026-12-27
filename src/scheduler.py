@@ -7,13 +7,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from config import get_settings
 from src.logging_setup import setup_logging
+from src.storage import has_scheduled_run
 
 
 logger = logging.getLogger(__name__)
 
 
 def _is_market_session(day):
-    # Keep the calendar and scoring imports out of polls before the run time.
+    # Load the exchange calendar only after the time and weekend checks pass.
     import exchange_calendars
 
     return exchange_calendars.get_calendar("XNYS").is_session(day.isoformat())
@@ -48,8 +49,6 @@ def run_scheduled(*, now=None, include_news=False, check_only=False):
     # Completed attempts are quiet on later ticks. The shared run guard still
     # rechecks history under lock before starting any analysis.
     if not check_only and local_now.time() >= time.fromisoformat(settings.run_time):
-        from src.storage import has_scheduled_run
-
         if has_scheduled_run(day, finished_only=True):
             return None
 
@@ -59,10 +58,12 @@ def run_scheduled(*, now=None, include_news=False, check_only=False):
         print(f"{local_now:%Y-%m-%d %H:%M %Z}: {status}; configured run time {settings.run_time}")
         return None
 
-    if reason:
+    if reason is not None:
+        logger.debug("Skipping scheduled analysis for %s: %s", day, reason)
         return None
 
     setup_logging(log_date=day)
+    # Only a due run needs to load the scoring and market-data modules.
     from src.main import run_analysis
 
     return run_analysis("schedule", include_news=include_news, scheduled_date=day)
@@ -74,6 +75,8 @@ def main(argv=None):
     parser.add_argument("--news", action="store_true", help="Include optional news scoring")
     args = parser.parse_args(argv)
     try:
+        if not args.check:
+            setup_logging()
         result = run_scheduled(include_news=args.news, check_only=args.check)
     except Exception:
         logger.exception("Scheduled analysis stopped before returning a run record")
