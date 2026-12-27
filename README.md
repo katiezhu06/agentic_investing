@@ -338,11 +338,19 @@ account selected, `DRY_RUN=true`, and `LIVE_TRADING=false`.
   Robinhood; a quote timestamp is shown when available. Dashboard requests
   reuse data for up to 30 seconds; this is not a streaming quote feed.
 - **Today's Analysis:** The latest saved run for the current market date,
-  with market and per-stock score breakdowns. Suggestions are based on
-  the percentage of available points for a complete score: **Buy** at 80%
-  or above, **Sell** below 40%, and **Hold** in between. Partial scores show
-  **Insufficient data**. Sell is a suggestion to review a holding, not an
-  instruction to open a short. The dashboard never sends orders.
+  ranked by base points (fundamental 30 + technical 20 + market 10).
+  **Buy** starts at 48/60, **Sell** applies below 24/60 and **Hold** covers
+  the range in between. Missing market data yields **Insufficient data**.
+  Optional news appears separately out of 20, including for historical runs.
+  CLI totals and saved totals retain their original denominators.
+  The dashboard never sends orders.
+  Choose **Unscored** to inspect skipped symbols. Reasons are saved for new
+  runs, including failures where all symbols were skipped. Older runs may
+  have no recorded reason.
+- **Unscored holdings** on Portfolio filters current positions against the
+  latest run for today's New York date. A partial result counts as scored.
+  The table distinguishes skipped symbols from holdings outside that run.
+  Analysis still processes the watchlist only.
 - **Operations:** Browse saved analysis runs, including failures, for the
   last 7 or 30 calendar days. Search by ticker or date. Each run has its own
   details page. These are analysis records, not executed brokerage trades.

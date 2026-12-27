@@ -143,26 +143,58 @@ function AccountValue({ portfolio, history }) {
   );
 }
 
-function Symbols({ rows }) {
+function membership(row) {
+  if (row.held == null) return 'Watchlist · holdings unknown';
+  if (row.watched == null) return 'Held · watchlist unknown';
+  if (row.held && row.watched) return 'Held + watched';
+  return row.held ? 'Held only' : 'Watchlist only';
+}
+
+function coverage(row, status) {
+  if (!status) return 'No run today';
+  if (status === 'running') return 'Run in progress';
+  if (status === 'failed') return 'Run failed';
+  if (row.scored) return 'Scored';
+  return row.in_run ? 'Skipped' : 'Outside run';
+}
+
+function Symbols({ rows, date, status, holdingsAvailable }) {
+  const [onlyUnscored, setOnlyUnscored] = useState(false);
+  const missing = rows.filter((row) => row.held && !row.scored);
+  const filtered = onlyUnscored && holdingsAvailable;
+  const visible = filtered ? missing : rows;
   return (
     <section className="panel symbols-panel" aria-labelledby="symbols">
-      <PanelHeading Icon={Layers3} title="Watchlist & holdings" description="Symbols on your watchlist, in your portfolio, or both." id="symbols">
+      <PanelHeading Icon={Layers3} title="Watchlist & holdings" description={date ? `Analysis coverage · ${sessionDate(date)} (New York)` : "Current watchlist and holdings"} id="symbols">
         <span className="tag">{rows.length} {rows.length === 1 ? 'symbol' : 'symbols'}</span>
       </PanelHeading>
-      {rows.length ? (
+      {rows.length > 0 && (
+        <div className="coverage-controls">
+          <button className="button" disabled={!holdingsAvailable} aria-pressed={filtered}
+            onClick={() => setOnlyUnscored(!onlyUnscored)}>
+            {holdingsAvailable ? `Unscored holdings (${missing.length})` : 'Holdings unavailable'}
+          </button>
+          {filtered && <button className="button" onClick={() => setOnlyUnscored(false)}>Show all</button>}
+        </div>
+      )}
+      {filtered && !missing.length ? (
+        <EmptyState Icon={Layers3} title="No unscored holdings" />
+      ) : rows.length ? (
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Watchlist and holdings quotes">
           <table>
             <thead>
-              <tr><th scope="col">Symbol / name</th><th scope="col">Latest quote</th><th scope="col">Quote time</th><th scope="col">Shares</th></tr>
+              <tr><th scope="col">Symbol / name</th><th scope="col">Source</th><th scope="col">Analysis</th><th scope="col">Latest quote</th><th scope="col">Quote time</th><th scope="col">Shares</th></tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {visible.map((row) => (
                 <tr key={row.symbol}>
                   <th scope="row">
                     <span className="ticker-cell"><span className="ticker-icon" aria-hidden="true">{row.symbol.slice(0, 1)}</span>
                       <span><strong>{row.symbol}</strong><span className="company">{row.name || 'Name unavailable'}</span></span>
                     </span>
                   </th>
+                  <td>{membership(row)}</td>
+                  <td><span className={row.scored ? 'badge positive' : 'badge caution'}>{coverage(row, status)}</span></td>
                   <td>{number(row.price, { minimumFractionDigits: 2 })}</td>
                   <td className="muted"><Timestamp value={row.quote_time} /></td>
                   <td>{number(row.shares)}</td>
@@ -197,7 +229,8 @@ export function Portfolio() {
             </section>
           )}
           <AccountValue portfolio={data.portfolio} history={data.history} />
-          <Symbols rows={data.rows} />
+          <Symbols rows={data.rows} date={data.session_date} status={data.analysis_status}
+            holdingsAvailable={data.portfolio != null} />
         </div>
       )}
     </>

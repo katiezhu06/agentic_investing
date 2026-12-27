@@ -53,10 +53,11 @@ def dashboard_data():
     try:
         watched = get_watchlist_entries(client=client)
     except (RequestException, RuntimeError, ValueError):
-        watched = []
+        watched = None
         warnings.append("Robinhood watchlist is unavailable.")
 
-    watch_by_symbol = {item["symbol"]: item["name"] for item in watched}
+    watch_by_symbol = {item["symbol"]: item["name"] for item in (watched or [])}
+    watched_symbols = set(watch_by_symbol)
     quantities = {}
     if holdings is not None:
         for position in holdings["positions"]:
@@ -73,6 +74,10 @@ def dashboard_data():
         except (RequestException, RuntimeError, ValueError):
             pass
 
+    today = market_date(datetime.now(timezone.utc))
+    run = _latest_run_on(today)
+    scored = {score["symbol"] for score in ((run or {}).get("scores") or [])}
+    attempted = set((run or {}).get("watchlist") or []) | scored
     rows = []
     for symbol in symbols:
         quote = quotes.get(symbol, {})
@@ -80,6 +85,10 @@ def dashboard_data():
         name = watch_by_symbol[symbol] or quote.get("name")
         rows.append({
             "symbol": symbol,
+            "watched": symbol in watched_symbols if watched is not None else None,
+            "held": symbol in quantities if holdings is not None else None,
+            "scored": symbol in scored,
+            "in_run": symbol in attempted,
             "name": name if isinstance(name, str) else None,
             # Unknown holdings aren't the same as a confirmed zero-share position.
             "shares": str(quantities.get(symbol, 0)) if holdings is not None else None,
@@ -89,7 +98,10 @@ def dashboard_data():
     if any(row["price"] is None for row in rows):
         warnings.append("One or more latest prices are unavailable.")
 
-    return _dashboard(history, holdings, rows, warnings)
+    data = _dashboard(history, holdings, rows, warnings)
+    data["session_date"] = today.isoformat()
+    data["analysis_status"] = run["status"] if run else None
+    return data
 
 
 def _dashboard(history, holdings, rows, warnings):
@@ -109,19 +121,29 @@ def _dashboard(history, holdings, rows, warnings):
     }
 
 
-def suggestion_for_score(score):
+def base_score(score):
+    """Recover the original core points even for historical news-inclusive runs."""
     total, maximum = score.get("total_score"), score.get("max_score")
-    if (
-        score.get("partial")
-        or not isinstance(total, (int, float))
-        or not isinstance(maximum, (int, float))
-        or not isfinite(maximum)
-        or not 0 <= total <= maximum
-        or maximum <= 0
-    ):
-        return {"label": "Insufficient data", "reason": "The saved score is partial or unavailable."}
+    if not isinstance(total, (int, float)) or not isfinite(total):
+        return None
+    if score.get("partial") and score.get("market") is None:
+        return None
+    if maximum == 80:
+        news = (score.get("news") or {}).get("news_score")
+        if not isinstance(news, (int, float)) or not 0 <= news <= 20:
+            return None
+        total -= news
+    elif maximum != 60:
+        return None
+    return total if 0 <= total <= 60 else None
 
-    ratio = total / maximum
+
+def suggestion_for_score(score):
+    total = base_score(score)
+    if total is None:
+        return {"label": "Insufficient data", "reason": "A complete base score requires fundamentals, technicals and market data."}
+
+    ratio = total / 60
     if ratio >= BUY_THRESHOLD:
         label = "Buy"
         threshold = "at or above 80%"
@@ -131,7 +153,7 @@ def suggestion_for_score(score):
     else:
         label = "Hold"
         threshold = "between 40% and 80% (exclusive of 80%)"
-    return {"label": label, "reason": f"{total}/{maximum} is {ratio:.0%}, {threshold} under the score rule."}
+    return {"label": label, "reason": f"Base score {total}/60 is {ratio:.0%}, {threshold} under the score rule."}
 
 
 def _run_date(run):
@@ -161,14 +183,23 @@ def _run_view(run, *, details=False):
         view.update({
             "market_snapshot": run.get("market_snapshot"),
             "error": run.get("error"),
-            "scores": [{**score, "suggestion": suggestion_for_score(score)} for score in scores],
+            "skipped": run.get("skipped") or {},
+            "scores": sorted(
+                ({**score, "base_score": base_score(score), "suggestion": suggestion_for_score(score)}
+                 for score in scores),
+                key=lambda row: (row["base_score"] is None, -(row["base_score"] or 0), row["symbol"]),
+            ),
         })
     return view
 
 
+def _latest_run_on(day):
+    return next((run for run in reversed(list_runs()) if _run_date(run) == day), None)
+
+
 def today_analysis(*, now=None):
     today = market_date(now or datetime.now(timezone.utc))
-    run = next((run for run in reversed(list_runs()) if _run_date(run) == today), None)
+    run = _latest_run_on(today)
     return {"session_date": today.isoformat(), "run": _run_view(run, details=True) if run is not None else None}
 
 

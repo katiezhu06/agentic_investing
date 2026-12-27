@@ -116,6 +116,25 @@ class DashboardTests(unittest.TestCase):
         self.assertIsNone(data["rows"][2]["price"])
         self.client.get_equity_quotes.assert_called_once_with(["AAPL", "MSFT", "NVDA"])
 
+    def test_holdings_coverage_uses_todays_run_and_current_membership(self):
+        run = {"status": "success", "watchlist": ["AAPL", "MSFT"], "scores": [score("AAPL", 48)]}
+        self.client.get_equity_quotes.return_value = {}
+        with patch("src.dashboard._latest_run_on", return_value=run):
+            data = dashboard.dashboard_data()
+        self.assertEqual(data["analysis_status"], "success")
+        self.assertEqual(
+            [(r["held"], r["watched"], r["in_run"], r["scored"]) for r in data["rows"]],
+            [(True, True, True, True), (False, True, True, False), (True, False, False, False)],
+        )
+
+    def test_unavailable_watchlist_is_unknown_for_held_symbols(self):
+        self.watchlist.side_effect = RuntimeError("test")
+        self.client.get_equity_quotes.return_value = {}
+        with patch("src.dashboard.list_runs", return_value=[]):
+            data = dashboard.dashboard_data()
+        self.assertIsNone(data["analysis_status"])
+        self.assertTrue(all(row["held"] and row["watched"] is None for row in data["rows"]))
+
     def test_unavailable_holdings_are_not_represented_as_zero(self):
         self.holdings.side_effect = RuntimeError("private error details")
         self.client.get_equity_quotes.return_value = {}
@@ -156,6 +175,22 @@ class AnalysisAndHistoryTests(unittest.TestCase):
         self.assertEqual(saved_score["suggestion"]["label"], "Buy")
         self.assertEqual(saved_score["fundamental"]["details"], {"ROE": 8})
         self.assertIsNone(dashboard.today_analysis(now=instant("2026-12-29T18:00:00+00:00"))["run"])
+
+    def test_news_does_not_change_base_ranking_or_label(self):
+        run = self.runs[-1]
+        run["scores"] = [
+            dict(score("B", 67, 80), news={"news_score": 20}),
+            dict(score("C", 48, 60, True), market={"market_score": 10}, news={"news_score": None}),
+            dict(score("A", 58, 80), news={"news_score": 10}),
+            score("D", 50, 50, True),
+        ]
+        run["skipped"] = {"E": "No price history"}
+        run["watchlist"] = ["E"]
+        view = dashboard.operation_detail(run["id"])
+        self.assertEqual(view["skipped"], run["skipped"])
+        self.assertEqual([(r["symbol"], r["base_score"], r["suggestion"]["label"]) for r in view["scores"]],
+                         [("A", 48, "Buy"), ("C", 48, "Buy"), ("B", 47, "Hold"), ("D", None, "Insufficient data")])
+        self.assertEqual(dashboard.operation_detail(1)["skipped"], {})
 
     def test_suggestion_thresholds_and_partial_scores(self):
         for total, partial, label in (

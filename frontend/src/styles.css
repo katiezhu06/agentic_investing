@@ -320,7 +320,7 @@ th, td { padding: 11px 14px; border-top: 1px solid var(--soft-line); vertical-al
 thead th { background: #f8faf7; color: var(--muted); font-size: .73rem; font-weight: 700; }
 th:first-child, td:first-child { padding-left: 22px; }
 th:last-child, td:last-child { padding-right: 22px; text-align: right; }
-tbody td:nth-child(2), thead th:nth-child(2) { text-align: right; }
+.symbols-panel :is(td, th):nth-child(4) { text-align: right; }
 tbody th { font-weight: 500; }
 .ticker-cell { display: flex; gap: 9px; align-items: center; min-width: 0; }
 .ticker-cell strong { font-weight: 730; }
@@ -486,4 +486,15 @@ tbody th { font-weight: 500; }
 
 @media (prefers-reduced-motion: reduce) {
   .spinner { animation: none; }
+}
+
+.coverage-controls { display: flex; gap: 8px; padding: 0 16px 12px; flex-wrap: wrap; }
+.coverage-controls button[aria-pressed="true"] { background: var(--green-tint); }
+.coverage-controls button:disabled { cursor: default; opacity: .65; }
+.news-points { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
+.symbols-panel table { min-width: 740px; }
+.scored-panel .panel-heading { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .score-card summary { flex-wrap: wrap; }
+  .score-card-results { width: 100%; justify-content: flex-start; }
 }
