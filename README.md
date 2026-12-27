@@ -134,18 +134,29 @@ agentic_investing/
 │
 ├── src/
 │   ├── main.py
+│   ├── storage.py
+│   ├── logging_setup.py
+│   ├── robinhood_auth.py
 │   │
 │   ├── data/
 │   │   ├── market_data.py
+│   │   ├── watchlist.py
+│   │   ├── robinhood_client.py
 │   │   ├── news_data.py
 │   │   └── portfolio_data.py
 │   │
-│   ├── analysis/
-│   │   ├── fundamental_analysis.py
-│   │   └── technical_analysis.py
+│   └── analysis/
+│       ├── fundamental_analysis.py
+│       ├── technical_analysis.py
+│       ├── market_analysis.py
+│       ├── news_analysis.py
+│       └── investment_score.py
 │
-├── README.md
+├── config.py
+├── .env.example
 ├── requirements.txt
+├── PLAN.md
+├── README.md
 └── .gitignore
 
 ⸻
@@ -162,6 +173,10 @@ python -m venv .venv
 
 Activate environment:
 
+Windows:
+
+.venv\Scripts\activate
+
 Mac/Linux:
 
 source .venv/bin/activate
@@ -169,6 +184,22 @@ source .venv/bin/activate
 Install dependencies:
 
 python -m pip install -r requirements.txt
+
+Create local config from the example file:
+
+Windows:
+
+copy .env.example .env
+
+Mac/Linux:
+
+cp .env.example .env
+
+Sign in to Robinhood so the app can load your watchlist:
+
+python -m src.robinhood_auth
+
+This writes the Robinhood MCP tokens into `.env`. Add or remove stocks in Robinhood, not in `.env`.
 
 ⸻
 
@@ -178,13 +209,13 @@ From the repository root, run:
 
 python -m src.main
 
-The default command scores fundamentals, technicals, and the shared market environment. It does not need a Finnhub key or FinBERT.
+The default command scores fundamentals, technicals, and the shared market environment. It does not need a Finnhub key or FinBERT. Each run is saved to `data/runs.json`. If the run itself fails, it is saved with `status: failed`, no scores are printed, and the command exits with code 1. Tickers with missing or insufficient data are skipped.
 
 Optional news scores (`--news`)
 
 Install extra packages:
 
-python -m pip install requests python-dotenv transformers torch
+python -m pip install transformers torch
 
 Set `FINNHUB_API_KEY` in your environment or a gitignored `.env` file. The key is not printed in logs.
 
@@ -212,14 +243,20 @@ Completed
 * RSI indicator
 * Volume Ratio indicator
 * Technical scoring system
+* Market environment analysis
+* Configuration from `.env`
+* Robinhood watchlist loading
+* JSON run history
+* Structured run output
 
 In Progress
 
 * Momentum indicators
-* Market environment analysis
 * Optional Finnhub/FinBERT news scores (`python -m src.main --news`)
 * Portfolio risk analysis
 * LLM investment explanation module
+* Daily scheduled runs
+* Results website
 
 ⸻
 
@@ -229,6 +266,8 @@ Technologies
 * Pandas
 * NumPy
 * yfinance
+* python-dotenv
+* requests
 * Git/GitHub
 * Model Context Protocol (MCP)
 * Large Language Models (LLMs)

@@ -1,11 +1,19 @@
 import argparse
+import logging
+import sys
 
-from src.data.watchlist import get_watchlist
+from config import get_settings
 from src.analysis.investment_score import (
     InsufficientMarketDataError,
     calculate_investment_score,
 )
 from src.analysis.market_analysis import load_shared_market_score
+from src.data.watchlist import get_watchlist
+from src.logging_setup import setup_logging
+from src.storage import save_run_failure, save_run_success, start_run
+
+
+logger = logging.getLogger(__name__)
 
 
 def format_score_table(results, include_news=False):
@@ -88,13 +96,14 @@ def run_watchlist(watchlist=None, include_news=False):
 
     for warning in warnings:
         print(warning)
+        logger.warning(warning)
 
     results = []
 
     for stock in watchlist:
-
         print("--------------------------------")
         print("Checking:", stock)
+        logger.info("Checking %s", stock)
 
         try:
             result = calculate_investment_score(
@@ -104,6 +113,7 @@ def run_watchlist(watchlist=None, include_news=False):
             )
         except InsufficientMarketDataError as error:
             print(f"Skipping {error.symbol}: {error.reason}")
+            logger.warning("Skipping %s: %s", error.symbol, error.reason)
             continue
 
         news = result.get("news")
@@ -111,8 +121,10 @@ def run_watchlist(watchlist=None, include_news=False):
         if include_news and news and not news.get("available"):
             reason = news.get("reason") or news.get("status")
             print(f"News unavailable for {stock}: {reason}")
+            logger.warning("News unavailable for %s: %s", stock, reason)
 
         results.append(result)
+        logger.info("Finished %s", stock)
 
     if results:
         print()
@@ -133,6 +145,51 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
+def run_analysis(trigger_source="manual", include_news=False):
+    setup_logging()
+    settings = get_settings()
+    logger.info("Starting investment analysis")
+    logger.info(
+        "Config: watchlist_source=robinhood dry_run=%s live_trading=%s run_time=%s timezone=%s include_news=%s",
+        settings.dry_run,
+        settings.live_trading,
+        settings.run_time,
+        settings.timezone,
+        include_news,
+    )
+
+    run_id = start_run(trigger_source)
+    watchlist = None
+
+    try:
+        watchlist = get_watchlist()
+        results = run_watchlist(watchlist, include_news=include_news)
+
+        if not results:
+            raise ValueError("No tickers could be scored")
+
+        run_record = save_run_success(run_id, watchlist, results)
+        logger.info("Analysis complete for %s symbols", len(results))
+        return run_record
+    except Exception as exc:
+        run_record = save_run_failure(run_id, exc, watchlist)
+        logger.exception("Run %s failed. No results will be produced.", run_id)
+        return run_record
+
+
+def main(trigger_source="manual", include_news=False):
+    return run_analysis(trigger_source, include_news=include_news)
+
+
 if __name__ == "__main__":
-    args = parse_args()
-    run_watchlist(include_news=args.news)
+    try:
+        args = parse_args()
+        run_record = main(include_news=args.news)
+    except Exception:
+        setup_logging()
+        logger.exception("Analysis stopped because of an error. No results will be produced.")
+        sys.exit(1)
+
+    if run_record["status"] != "success":
+        print("Run failed:", run_record["error"])
+        sys.exit(1)

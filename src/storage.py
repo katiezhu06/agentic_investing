@@ -1,0 +1,218 @@
+import json
+import logging
+import time
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from filelock import FileLock
+
+from config import get_settings
+
+
+logger = logging.getLogger(__name__)
+
+
+def _utc_now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _ensure_data_dir():
+    settings = get_settings()
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    return settings.data_dir
+
+
+def get_runs_path():
+    return _ensure_data_dir() / "runs.json"
+
+
+def get_snapshots_path():
+    return _ensure_data_dir() / "portfolio_snapshots.json"
+
+
+def _storage_lock():
+    # Separate CLI processes must share the same lock for each data directory.
+    return FileLock(str(_ensure_data_dir() / ".history.lock"), timeout=30)
+
+
+def _read_json(path, default):
+    if not path.exists():
+        return default
+
+    with path.open("r", encoding="utf-8") as file:
+        return json.load(file)
+
+
+def _write_json(path, payload):
+    temp_path = None
+    try:
+        with NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False
+        ) as file:
+            temp_path = Path(file.name)
+            json.dump(payload, file, indent=2)
+            file.write("\n")
+
+        # If replacement fails, leave the last good JSON file intact.
+        for attempt in range(5):
+            try:
+                temp_path.replace(path)
+                return
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.05)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
+
+def _empty_store():
+    return {
+        "next_id": 1,
+        "runs": [],
+    }
+
+
+def _init_store():
+    runs_path = get_runs_path()
+    snapshots_path = get_snapshots_path()
+
+    if not runs_path.exists():
+        _write_json(runs_path, _empty_store())
+        logger.info("Created run store at %s", runs_path)
+
+    if not snapshots_path.exists():
+        _write_json(snapshots_path, {"snapshots": []})
+        logger.info("Created portfolio snapshot store at %s", snapshots_path)
+
+
+def init_store():
+    with _storage_lock():
+        _init_store()
+
+
+def _load_store():
+    _init_store()
+    store = _read_json(get_runs_path(), _empty_store())
+
+    if "runs" not in store:
+        store["runs"] = []
+
+    if "next_id" not in store:
+        store["next_id"] = (max((run["id"] for run in store["runs"]), default=0) + 1)
+
+    return store
+
+
+@contextmanager
+def _edit_store():
+    # Keep the lock across both the read and the write, not just replacement.
+    with _storage_lock():
+        store = _load_store()
+        yield store
+        _write_json(get_runs_path(), store)
+
+
+def _find_run(store, run_id):
+    for run in store["runs"]:
+        if run["id"] == run_id:
+            return run
+
+    return None
+
+
+def start_run(trigger_source="manual"):
+    with _edit_store() as store:
+        run_id = store["next_id"]
+        store["next_id"] = run_id + 1
+        store["runs"].append(
+            {
+                "id": run_id,
+                "started_at": _utc_now(),
+                "finished_at": None,
+                "status": "running",
+                "trigger_source": trigger_source,
+                "watchlist": [],
+                "market_snapshot": None,
+                "error": None,
+                "scores": [],
+            }
+        )
+    logger.info("Started run %s from %s", run_id, trigger_source)
+    return run_id
+
+
+def save_run_success(run_id, watchlist, results):
+    with _edit_store() as store:
+        run = _find_run(store, run_id)
+
+        if run is None:
+            raise ValueError(f"Run {run_id} was not found")
+
+        run["finished_at"] = _utc_now()
+        run["status"] = "success"
+        run["watchlist"] = list(watchlist)
+        run["market_snapshot"] = results[0]["market"] if results else None
+        run["error"] = None
+        run["scores"] = [
+            {
+                "symbol": result["symbol"],
+                "total_score": result["total_score"],
+                "max_score": result.get("max_score"),
+                "partial": result.get("partial", False),
+                "fundamental": result["fundamental"],
+                "technical": result["technical"],
+                "market": result["market"],
+                "news": result.get("news"),
+            }
+            for result in results
+        ]
+    logger.info("Saved successful run %s with %s scores", run_id, len(results))
+    return run
+
+
+def save_run_failure(run_id, error, watchlist=None):
+    with _edit_store() as store:
+        run = _find_run(store, run_id)
+
+        if run is None:
+            raise ValueError(f"Run {run_id} was not found")
+
+        run["finished_at"] = _utc_now()
+        run["status"] = "failed"
+        run["error"] = str(error)
+
+        if watchlist is not None:
+            run["watchlist"] = list(watchlist)
+    logger.info("Saved failed run %s", run_id)
+    return run
+
+
+def save_portfolio_snapshot(snapshot, run_id=None):
+    with _storage_lock():
+        _init_store()
+        path = get_snapshots_path()
+        payload = _read_json(path, {"snapshots": []})
+        payload.setdefault("snapshots", []).append(
+            {
+                "run_id": run_id,
+                "captured_at": _utc_now(),
+                "snapshot": snapshot,
+            }
+        )
+        _write_json(path, payload)
+    logger.info("Saved portfolio snapshot for run %s", run_id)
+
+
+def get_run(run_id):
+    with _storage_lock():
+        return _find_run(_load_store(), run_id)
+
+
+def get_latest_run():
+    with _storage_lock():
+        runs = _load_store()["runs"]
+        return runs[-1] if runs else None

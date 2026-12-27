@@ -1,8 +1,12 @@
-from src.analysis.fundamental_analysis import calculate_fundamental_score
-from src.data.market_data import get_stock_info
-from src.analysis.technical_analysis import calculate_technical_score
+import logging
 
+from src.analysis.fundamental_analysis import calculate_fundamental_score
+from src.analysis.technical_analysis import TechnicalDataError, calculate_technical_score
+from src.data.market_data import get_stock_info
 from src.data.market_data import get_price_history, prepare_price_history
+
+
+logger = logging.getLogger(__name__)
 
 
 class InsufficientMarketDataError(Exception):
@@ -27,6 +31,12 @@ def calculate_investment_score(symbol, market=None, include_news=False):
     neutral value.
     """
 
+    if not symbol:
+        logger.error("Investment score requires a symbol")
+        raise ValueError("Investment score requires a symbol")
+
+    logger.info("Calculating investment score for %s", symbol)
+
     try:
         stock_data = get_stock_info(symbol)
     except Exception as error:
@@ -49,8 +59,10 @@ def calculate_investment_score(symbol, market=None, include_news=False):
         raise InsufficientMarketDataError(symbol, reason)
 
     fundamental = calculate_fundamental_score(stock_data)
-
-    technical = calculate_technical_score(usable_history)
+    try:
+        technical = calculate_technical_score(usable_history)
+    except TechnicalDataError as error:
+        raise InsufficientMarketDataError(symbol, str(error)) from error
 
     market_available = market is not None
 
@@ -80,6 +92,18 @@ def calculate_investment_score(symbol, market=None, include_news=False):
 
     partial = (not market_available) or (include_news and not news_available)
 
+    logger.info(
+        "Investment score for %s: fundamental=%s technical=%s market=%s news=%s total=%s/%s partial=%s",
+        symbol,
+        fundamental["fundamental_score"],
+        technical["technical_score"],
+        None if market is None else market["market_score"],
+        None if news is None else news.get("news_score"),
+        total_score,
+        max_score,
+        partial,
+    )
+
     return {
         "symbol": symbol,
         "fundamental": fundamental,
@@ -92,10 +116,11 @@ def calculate_investment_score(symbol, market=None, include_news=False):
     }
 
 
-
 if __name__ == "__main__":
-
+    from src.logging_setup import setup_logging
     from src.analysis.market_analysis import load_shared_market_score
+
+    setup_logging()
 
     market, warnings = load_shared_market_score()
 
