@@ -1,8 +1,8 @@
 import logging
 
 from src.analysis.fundamental_analysis import calculate_fundamental_score
+from src.analysis.technical_analysis import TechnicalDataError, calculate_technical_score
 from src.data.market_data import get_stock_info
-from src.analysis.technical_analysis import calculate_technical_score
 from src.data.market_data import get_price_history, prepare_price_history
 
 
@@ -59,7 +59,11 @@ def calculate_investment_score(symbol, market=None, include_news=False):
         raise InsufficientMarketDataError(symbol, reason)
 
     fundamental = calculate_fundamental_score(stock_data)
-    technical = calculate_technical_score(usable_history)
+    try:
+        technical = calculate_technical_score(usable_history)
+    except TechnicalDataError as error:
+        raise InsufficientMarketDataError(symbol, str(error)) from error
+
     market_available = market is not None
 
     news = None

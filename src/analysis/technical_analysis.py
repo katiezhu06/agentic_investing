@@ -8,14 +8,18 @@ logger = logging.getLogger(__name__)
 MIN_HISTORY_ROWS = 20
 
 
+class TechnicalDataError(ValueError):
+    """The available price history cannot produce a technical score."""
+
+
 def _require_price_history(price_history):
     if price_history is None:
         logger.error("Technical analysis received no price history")
-        raise ValueError("Technical analysis received no price history")
+        raise TechnicalDataError("Technical analysis received no price history")
 
     if price_history.empty:
         logger.error("Technical analysis received empty price history")
-        raise ValueError("Technical analysis received empty price history")
+        raise TechnicalDataError("Technical analysis received empty price history")
 
     if len(price_history) < MIN_HISTORY_ROWS:
         logger.error(
@@ -23,7 +27,7 @@ def _require_price_history(price_history):
             MIN_HISTORY_ROWS,
             len(price_history),
         )
-        raise ValueError(
+        raise TechnicalDataError(
             f"Technical analysis needs at least {MIN_HISTORY_ROWS} rows of price history"
         )
 
@@ -31,7 +35,7 @@ def _require_price_history(price_history):
 def _require_number(value, label):
     if value is None or pd.isna(value):
         logger.error("Technical analysis produced an invalid %s value", label)
-        raise ValueError(f"Technical analysis produced an invalid {label} value")
+        raise TechnicalDataError(f"Technical analysis produced an invalid {label} value")
 
     return float(value)
 
@@ -88,7 +92,7 @@ def calculate_volume_ratio(history):
 
     if average_volume == 0:
         logger.error("Technical analysis cannot divide by zero average volume")
-        raise ValueError("Technical analysis cannot divide by zero average volume")
+        raise TechnicalDataError("Technical analysis cannot divide by zero average volume")
 
     volume_ratio = current_volume / average_volume
 

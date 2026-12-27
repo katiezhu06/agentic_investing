@@ -11,7 +11,11 @@ logger = logging.getLogger(__name__)
 
 TOKEN_URL = "https://api.robinhood.com/oauth2/token/"
 MCP_RESOURCE = "https://agent.robinhood.com/mcp/trading"
-TOKEN_REFRESH_SKEW_SECONDS = 3600
+TOKEN_REFRESH_SKEW_SECONDS = 60
+
+
+class _McpUnauthorizedError(RuntimeError):
+    """The MCP server rejected the current access token."""
 
 
 class RobinhoodClient:
@@ -47,21 +51,22 @@ class RobinhoodClient:
 
         return time.time() >= (settings.robinhood_token_expires_at - TOKEN_REFRESH_SKEW_SECONDS)
 
-    def _save_tokens(self, client_id, token_body):
+    def _save_tokens(self, settings, token_body):
         access_token = token_body.get("access_token")
-        refresh_token = token_body.get("refresh_token")
-        expires_in = int(token_body.get("expires_in") or 0)
+        # OAuth refresh responses may omit a replacement refresh token.
+        refresh_token = token_body.get("refresh_token") or settings.robinhood_refresh_token
+        expires_in = token_body.get("expires_in")
 
-        if not access_token or not refresh_token:
-            raise RuntimeError("Robinhood token response did not include access and refresh tokens")
+        if not access_token:
+            raise RuntimeError("Robinhood token response did not include an access token")
 
-        expires_at = int(time.time()) + expires_in
+        expires_at = "" if expires_in is None else str(int(time.time()) + int(expires_in))
         update_env_values(
             {
-                "ROBINHOOD_CLIENT_ID": client_id or "",
+                "ROBINHOOD_CLIENT_ID": settings.robinhood_client_id,
                 "ROBINHOOD_ACCESS_TOKEN": access_token,
                 "ROBINHOOD_REFRESH_TOKEN": refresh_token,
-                "ROBINHOOD_TOKEN_EXPIRES_AT": str(expires_at),
+                "ROBINHOOD_TOKEN_EXPIRES_AT": expires_at,
             }
         )
         self.settings = get_settings()
@@ -98,7 +103,7 @@ class RobinhoodClient:
             logger.error("Robinhood token refresh failed with HTTP %s", response.status_code)
             raise RuntimeError("Robinhood token refresh failed. Run python -m src.robinhood_auth.")
 
-        self._save_tokens(settings.robinhood_client_id, response.json())
+        self._save_tokens(settings, response.json())
         logger.info("Robinhood access token refreshed")
 
     def _access_token(self):
@@ -110,9 +115,9 @@ class RobinhoodClient:
 
         return settings.robinhood_access_token
 
-    def _headers(self):
+    def _headers(self, access_token):
         headers = {
-            "Authorization": f"Bearer {self._access_token()}",
+            "Authorization": f"Bearer {access_token}",
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
         }
@@ -144,24 +149,17 @@ class RobinhoodClient:
 
         return response.json()
 
-    def _post(self, payload):
+    def _post(self, payload, access_token):
         settings = get_settings()
         response = self.session.post(
             settings.robinhood_mcp_url,
             json=payload,
-            headers=self._headers(),
+            headers=self._headers(access_token),
             timeout=30,
         )
 
         if response.status_code == 401:
-            logger.info("Robinhood MCP returned 401, refreshing token")
-            self.refresh_access_token()
-            response = self.session.post(
-                settings.robinhood_mcp_url,
-                json=payload,
-                headers=self._headers(),
-                timeout=30,
-            )
+            raise _McpUnauthorizedError("Robinhood MCP request failed with HTTP 401")
 
         if response.status_code >= 400:
             logger.error("Robinhood MCP request failed with HTTP %s", response.status_code)
@@ -169,11 +167,23 @@ class RobinhoodClient:
 
         return self._parse_response(response)
 
+    def _with_token_retry(self, request):
+        access_token = self._access_token()
+        try:
+            return request(access_token)
+        except _McpUnauthorizedError:
+            logger.info("Robinhood MCP returned 401, refreshing token and reconnecting")
+            self.refresh_access_token()
+            return request(self._require_credentials().robinhood_access_token)
+
     def initialize(self):
+        self._with_token_retry(self._initialize)
+
+    def _initialize(self, access_token):
         if self._initialized:
             return
 
-        self._require_credentials()
+        self.session_id = None
         logger.info("Initializing Robinhood MCP session")
         result = self._post(
             {
@@ -188,7 +198,8 @@ class RobinhoodClient:
                         "version": "0.1.0",
                     },
                 },
-            }
+            },
+            access_token,
         )
 
         if not result or "error" in result:
@@ -199,25 +210,29 @@ class RobinhoodClient:
             {
                 "jsonrpc": "2.0",
                 "method": "notifications/initialized",
-            }
+            },
+            access_token,
         )
         self._initialized = True
 
     def call_tool(self, name, arguments=None):
-        self.initialize()
-        logger.info("Calling Robinhood tool %s", name)
-
-        result = self._post(
-            {
-                "jsonrpc": "2.0",
-                "id": self._next_id(),
-                "method": "tools/call",
-                "params": {
-                    "name": name,
-                    "arguments": arguments or {},
+        def request(access_token):
+            self._initialize(access_token)
+            logger.info("Calling Robinhood tool %s", name)
+            return self._post(
+                {
+                    "jsonrpc": "2.0",
+                    "id": self._next_id(),
+                    "method": "tools/call",
+                    "params": {
+                        "name": name,
+                        "arguments": arguments or {},
+                    },
                 },
-            }
-        )
+                access_token,
+            )
+
+        result = self._with_token_retry(request)
 
         if not result or "error" in result:
             logger.error("Robinhood tool %s failed", name)

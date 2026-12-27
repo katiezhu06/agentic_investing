@@ -85,6 +85,24 @@ class WatchlistMissingDataTests(unittest.TestCase):
         self.assertIn("GOOD", output)
         self.assertIn("/60", output)
 
+    def test_skips_undefined_technical_signals_then_scores_later_ticker(self):
+        histories = {
+            "FLAT": make_history(25).assign(Close=100.0),
+            "ZERO_VOLUME": make_history(25).assign(Volume=0),
+            "GOOD": make_history(25),
+            "^GSPC": make_history(25, include_volume=False),
+            "QQQ": make_history(25, include_volume=False),
+        }
+
+        results, output, _, _ = run_with_mocks(
+            ["FLAT", "ZERO_VOLUME", "GOOD"], histories.__getitem__
+        )
+
+        self.assertIn("Skipping FLAT: Technical analysis produced an invalid RSI value", output)
+        self.assertIn("Skipping ZERO_VOLUME: Technical analysis cannot divide by zero", output)
+        self.assertEqual([result["symbol"] for result in results], ["GOOD"])
+        self.assertEqual(results[0]["max_score"], 60)
+
 
 class WatchlistBenchmarkTests(unittest.TestCase):
 
