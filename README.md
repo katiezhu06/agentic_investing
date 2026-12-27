@@ -211,13 +211,20 @@ python -m src.main
 
 The default command scores fundamentals, technicals, and the shared market environment. It does not need a Finnhub key or FinBERT. Each run is saved to `data/runs.json`. If the run itself fails, it is saved with `status: failed`, no scores are printed, and the command exits with code 1. Tickers with missing or insufficient data are skipped.
 
+The market score requires usable S&P 500 and QQQ bars for the current NYSE
+session once it opens, or for the previous session before the open and on
+non-trading days. If either benchmark is stale or invalid, Market shows `N/A`.
+
 Optional news scores (`--news`)
 
 Install extra packages:
 
 python -m pip install transformers torch
 
-Set `FINNHUB_API_KEY` in your environment or a gitignored `.env` file. The key is not printed in logs.
+Set `FINNHUB_API_KEY` in your environment or a gitignored `.env` file. The key
+is sent in the Finnhub request header, not in the URL. Malformed news rows
+and invalid model outputs are skipped; if no articles can be scored, News
+shows `N/A` without dropping the other scores.
 
 Then run:
 
@@ -230,6 +237,27 @@ AAPL    26                 15               10            17          68/80
 MSFT    28                 12               10            N/A         50/60 (partial)
 
 Totals use each row's `max_score`: `/80` when market and news are both available, `/70` when only news is available, `/60` when only market is available, and `/50` when neither is available. Requested but unavailable components are marked `(partial)` and shown as `N/A`, not as a neutral score.
+
+### Read-only Robinhood portfolio (Phase 2)
+
+After signing in, set `ROBINHOOD_ACCOUNT_NUMBER` in your local, gitignored
+`.env` to the brokerage account you want to inspect. Keep `DRY_RUN=true` and
+`LIVE_TRADING=false`. The command verifies the selected account with
+`get_accounts` before reading balances or positions.
+
+```bash
+python -m src.data.portfolio_data            # Position and missing-quote counts
+python -m src.data.portfolio_data --details  # Show private amounts and tickers locally
+```
+
+The portfolio command reads cash, buying power, and total account value from
+`get_portfolio`. It loads stock and ETF positions with `get_equity_positions`
+and estimates each position's value using the last regular-session trade from
+`get_equity_quotes`. Missing prices and costs appear as `N/A`. Account totals
+can include other asset classes. This command keeps the snapshot in memory.
+If a quote request fails, the command warns on stderr and still shows balances
+and holdings. Only positions without a quote show `N/A` for price and estimated
+value. The scheduled analysis continues to use the Robinhood watchlist.
 
 ### Daily background schedule
 
@@ -247,11 +275,15 @@ python -m src.scheduler         # Run one scheduler tick, then exit
 ```
 
 Configure the OS to call the second command once a minute. The Python entry
-point checks the configured timezone, runs at most once per local date, and
-can catch up later that same day if the machine was asleep. It does not backfill
-earlier dates. Manual runs (`python -m src.main`) remain available, but a manual
-or scheduled start is skipped if an analysis is already running. A failed
-scheduled attempt is recorded once for the day; use the manual command to retry.
+point checks the configured timezone and can catch up later that same day if
+the machine was asleep. It does not backfill earlier dates. Manual and scheduled
+runs share a lock to prevent overlap. A saved success ends automatic attempts
+for that date. A saved failure is retried on later due ticks, up to 3 scheduled
+attempts for that date. After the third failure, use `python -m src.main` to
+retry manually. If the process exits while its record is still `running`, the
+next due tick that acquires the analysis lock marks it as interrupted
+(`failed`) and starts a fresh attempt for that same day, counting the
+interrupted record toward the 3-attempt limit.
 Scheduled attempts log to the console and `data/logs/YYYY-MM-DD.log`, and
 their results are stored in `data/runs.json`. Add `--news` to the scheduled
 command if you want the optional news score. To see timing and calendar skip

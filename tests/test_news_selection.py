@@ -75,6 +75,44 @@ class DedupAndMultiCompanyTests(unittest.TestCase):
 
 class FinnhubFetchStatusTests(unittest.TestCase):
 
+    def test_api_key_is_in_the_header_only_and_redirects_are_disabled(self):
+        dummy_key = "synthetic-finnhub-key"
+        response = Mock(status_code=200)
+        response.json.return_value = []
+        with (
+            patch.dict("os.environ", {"FINNHUB_API_KEY": dummy_key}),
+            patch("requests.Session.send", return_value=response) as send,
+        ):
+            result = get_company_news("AAPL")
+        self.assertEqual(result["status"], "ok")
+        request = send.call_args.args[0]
+        self.assertNotIn(dummy_key, request.url)
+        self.assertNotIn("token=", request.url)
+        self.assertEqual(request.headers["X-Finnhub-Token"], dummy_key)
+        self.assertFalse(send.call_args.kwargs["allow_redirects"])
+
+    def test_malformed_rows_are_discarded_and_timestamps_are_normalized(self):
+        response = Mock(status_code=200)
+        response.json.return_value = [
+            None,
+            {"headline": 42},
+            {"headline": "Apple bad summary", "summary": {}},
+            {"headline": "Apple bad time", "datetime": "not-a-timestamp"},
+            {"headline": "Apple earnings", "datetime": 100},
+            {"headline": "Apple raises guidance", "datetime": "200"},
+        ]
+        with (
+            patch.dict("os.environ", {"FINNHUB_API_KEY": "test-key"}),
+            patch("src.data.news_data._http_get", return_value=response),
+        ):
+            result = get_company_news("AAPL")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(
+            [article["headline"] for article in result["articles"]],
+            ["Apple raises guidance", "Apple earnings"],
+        )
+        self.assertEqual([article["datetime"] for article in result["articles"]], [200, 100])
+
     def test_empty_feed_is_ok_with_no_articles(self):
         response = Mock()
         response.status_code = 200

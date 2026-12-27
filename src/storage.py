@@ -12,6 +12,7 @@ from config import get_settings
 
 
 logger = logging.getLogger(__name__)
+SCHEDULED_MAX_ATTEMPTS = 3
 
 
 def _utc_now():
@@ -47,7 +48,9 @@ def _read_json(path, default):
         return default
 
     with path.open("r", encoding="utf-8") as file:
-        return json.load(file)
+        # Older runs could contain NaN or Infinity. Read them as unavailable,
+        # so the next valid write can preserve the run and emit standard JSON.
+        return json.load(file, parse_constant=lambda _: None)
 
 
 def _write_json(path, payload):
@@ -57,7 +60,7 @@ def _write_json(path, payload):
             mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False
         ) as file:
             temp_path = Path(file.name)
-            json.dump(payload, file, indent=2)
+            json.dump(payload, file, indent=2, allow_nan=False)
             file.write("\n")
 
         # If replacement fails, leave the last good JSON file intact.
@@ -129,19 +132,61 @@ def _find_run(store, run_id):
     return None
 
 
+def _latest_scheduled_run(store, day):
+    # A recovery records the interrupted attempt and its replacement together.
+    # Only the newest attempt determines whether the date is finished.
+    date_key = day.isoformat()
+    return next(
+        (run for run in reversed(store.get("runs", [])) if run.get("scheduled_date") == date_key),
+        None,
+    )
+
+
+def _scheduled_attempt_count(store, day):
+    date_key = day.isoformat()
+    return sum(1 for run in store.get("runs", []) if run.get("scheduled_date") == date_key)
+
+
+def _scheduled_date_is_done(store, day):
+    previous = _latest_scheduled_run(store, day)
+    if previous is None:
+        return False
+    if previous["status"] == "success":
+        return True
+    return (
+        previous["status"] == "failed"
+        and _scheduled_attempt_count(store, day) >= SCHEDULED_MAX_ATTEMPTS
+    )
+
+
 def has_scheduled_run(day, *, finished_only=False):
     with _storage_lock():
         store = _read_json(get_runs_path(), _empty_store())
-        date_key = day.isoformat()
-        return any(
-            run.get("scheduled_date") == date_key
-            and (not finished_only or run.get("status") in {"success", "failed"})
-            for run in store.get("runs", [])
-        )
+        if finished_only:
+            return _scheduled_date_is_done(store, day)
+        return _latest_scheduled_run(store, day) is not None
+
+
+def scheduled_date_is_done(day):
+    """True when the date already succeeded or used all scheduled attempts."""
+    with _storage_lock():
+        return _scheduled_date_is_done(_read_json(get_runs_path(), _empty_store()), day)
 
 
 def start_run(trigger_source="manual", *, scheduled_date=None):
+    """Called under the analysis lock, so any previous running attempt is stale."""
     with _edit_store() as store:
+        if scheduled_date is not None:
+            previous = _latest_scheduled_run(store, scheduled_date)
+            if previous is not None:
+                if previous["status"] == "running":
+                    previous["status"] = "failed"
+                    previous["finished_at"] = _utc_now()
+                    previous["error"] = "Scheduled analysis interrupted before completion."
+                    logger.warning("Recovering interrupted scheduled run %s", previous["id"])
+                if _scheduled_date_is_done(store, scheduled_date):
+                    return None
+
         run_id = store["next_id"]
         store["next_id"] = run_id + 1
         run = {

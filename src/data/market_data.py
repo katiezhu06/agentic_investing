@@ -1,5 +1,8 @@
 import logging
+from math import isfinite
+from numbers import Real
 
+import pandas as pd
 import yfinance as yf
 
 
@@ -15,6 +18,17 @@ REQUIRED_INFO_FIELDS = (
 )
 
 
+def _finite_number(value):
+    """Convert provider numbers (including numeric strings) or return None."""
+    if isinstance(value, bool) or not isinstance(value, (Real, str)):
+        return None
+    try:
+        number = float(value)
+    except (ValueError, OverflowError):
+        return None
+    return number if isfinite(number) else None
+
+
 def get_stock_info(symbol):
     logger.info("Fetching stock info for %s", symbol)
 
@@ -25,7 +39,7 @@ def get_stock_info(symbol):
         logger.error("Failed to fetch stock info for %s", symbol)
         raise RuntimeError(f"Failed to fetch stock info for {symbol}") from exc
 
-    if not info:
+    if not isinstance(info, dict) or not info:
         logger.error("Yahoo Finance returned no stock info for %s", symbol)
         raise ValueError(f"No stock info returned for {symbol}")
 
@@ -44,18 +58,13 @@ def get_stock_info(symbol):
         "profit_margins": info.get("profitMargins"),
     }
 
-    missing_fields = [
-        field for field in REQUIRED_INFO_FIELDS if stock_data.get(field) is None
-    ]
+    for field in REQUIRED_INFO_FIELDS:
+        stock_data[field] = _finite_number(stock_data[field])
 
-    if missing_fields:
-        logger.error(
-            "Stock info for %s is missing required fields: %s",
-            symbol,
-            ", ".join(missing_fields),
-        )
+    invalid_fields = [field for field in REQUIRED_INFO_FIELDS if stock_data[field] is None]
+    if invalid_fields:
         raise ValueError(
-            f"Stock info for {symbol} is missing required fields: {', '.join(missing_fields)}"
+            f"Stock info is missing or has invalid fundamentals: {', '.join(invalid_fields)}"
         )
 
     logger.info("Fetched stock info for %s (%s)", symbol, stock_data.get("company"))
@@ -117,7 +126,25 @@ def prepare_benchmark_history(history):
     Volume is not required for S&P 500 or QQQ.
     """
 
-    return _usable_history(history, ("Close",), "price")
+    usable, reason = _usable_history(history, ("Close",), "price")
+    if usable is None:
+        return None, reason
+
+    window = usable.tail(MIN_USABLE_BARS).copy()
+    dates = window.index
+    if (
+        not isinstance(dates, pd.DatetimeIndex)
+        or dates.hasnans
+        or not dates.is_monotonic_increasing
+        or not dates.normalize().is_unique
+    ):
+        return None, "invalid daily bar dates"
+
+    prices = [_finite_number(value) for value in window["Close"]]
+    if any(price is None or price <= 0 for price in prices):
+        return None, "invalid closing prices (expected finite, positive values)"
+    window["Close"] = prices
+    return window, None
 
 
 if __name__ == "__main__":

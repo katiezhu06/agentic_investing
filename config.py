@@ -1,5 +1,5 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -100,6 +100,7 @@ class Settings:
     robinhood_access_token: str | None
     robinhood_refresh_token: str | None
     robinhood_token_expires_at: int | None
+    robinhood_account_number: str | None = field(default=None, repr=False)
 
 
 def load_settings():
@@ -164,6 +165,7 @@ def load_settings():
         robinhood_access_token=_get_env("ROBINHOOD_ACCESS_TOKEN"),
         robinhood_refresh_token=_get_env("ROBINHOOD_REFRESH_TOKEN"),
         robinhood_token_expires_at=robinhood_token_expires_at,
+        robinhood_account_number=_get_env("ROBINHOOD_ACCOUNT_NUMBER"),
     )
 
 

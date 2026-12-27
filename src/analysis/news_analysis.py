@@ -1,3 +1,6 @@
+from math import isfinite
+from numbers import Real
+
 from src.data.news_data import extract_target_text, get_company_news
 
 
@@ -36,18 +39,37 @@ def get_finbert_classifier():
     return _finbert_classifier
 
 
+def _validate_probability(value):
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, Real)
+        or not 0 <= value <= 1
+        or not isfinite(value)
+    ):
+        raise ValueError("FinBERT returned an invalid probability")
+
+
 def probabilities_from_finbert(result):
     scores = {}
 
     items = result[0] if result and isinstance(result[0], list) else result
 
     for item in items:
-        scores[item["label"].lower()] = item["score"]
+        label = item["label"].lower()
+        if label in scores:
+            raise ValueError("FinBERT returned a duplicate sentiment label")
+        _validate_probability(item["score"])
+        scores[label] = item["score"]
 
-    return scores["positive"], scores.get("neutral", 0.0), scores["negative"]
+    if scores.keys() != {"positive", "neutral", "negative"}:
+        raise ValueError("FinBERT did not return all three sentiment labels")
+
+    return scores["positive"], scores["neutral"], scores["negative"]
 
 
 def article_score_from_probabilities(positive_probability, negative_probability):
+    _validate_probability(positive_probability)
+    _validate_probability(negative_probability)
     score = 10 + 10 * (positive_probability - negative_probability)
     return max(0.0, min(20.0, score))
 

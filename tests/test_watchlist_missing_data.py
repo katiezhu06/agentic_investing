@@ -1,16 +1,21 @@
 import unittest
+from datetime import date, datetime
 from io import StringIO
 from unittest.mock import Mock, patch
 
 import pandas as pd
 
+from src.analysis.market_analysis import _expected_benchmark_session, load_shared_market_score
 from src.main import run_watchlist
+
+
+BENCHMARK_SESSION = date(2024, 2, 5)
 
 
 def make_history(num_bars, include_volume=True):
     """Build a small Close/Volume price history for offline tests."""
 
-    dates = pd.date_range("2024-01-02", periods=num_bars, freq="B")
+    dates = pd.date_range(end=BENCHMARK_SESSION, periods=num_bars, freq="B")
     data = {
         "Close": [100.0 + index for index in range(num_bars)],
     }
@@ -51,6 +56,9 @@ def run_with_mocks(watchlist, fake_price_history):
     ), patch(
         "src.analysis.market_analysis.get_price_history",
         benchmark_mock,
+    ), patch(
+        "src.analysis.market_analysis._expected_benchmark_session",
+        return_value=BENCHMARK_SESSION,
     ), patch("sys.stdout", stdout):
         results = run_watchlist(watchlist)
 
@@ -102,6 +110,30 @@ class WatchlistMissingDataTests(unittest.TestCase):
         self.assertIn("Skipping ZERO_VOLUME: Technical analysis cannot divide by zero", output)
         self.assertEqual([result["symbol"] for result in results], ["GOOD"])
         self.assertEqual(results[0]["max_score"], 60)
+
+    def test_bad_fundamentals_skip_only_the_affected_tickers(self):
+        valid = {"returnOnEquity": "0.20", "profitMargins": 0.18, "trailingPE": 20, "trailingEps": 6}
+        fundamentals = [
+            Mock(info={**valid, "returnOnEquity": {}}),
+            Mock(info={**valid, "trailingEps": float("nan")}),
+            Mock(info=valid),
+        ]
+        stdout = StringIO()
+        with (
+            patch("src.data.market_data.yf.Ticker", side_effect=fundamentals),
+            patch("src.analysis.investment_score.get_price_history", return_value=make_history(25)) as prices,
+            patch("src.analysis.market_analysis.get_price_history", return_value=make_history(25)),
+            patch("src.analysis.market_analysis._expected_benchmark_session", return_value=BENCHMARK_SESSION),
+            patch("sys.stdout", stdout),
+        ):
+            results = run_watchlist(["BAD_ROE", "BAD_EPS", "GOOD"])
+        self.assertIn("Skipping BAD_ROE", stdout.getvalue())
+        self.assertIn("return_on_equity", stdout.getvalue())
+        self.assertIn("Skipping BAD_EPS", stdout.getvalue())
+        self.assertIn("eps", stdout.getvalue())
+        self.assertEqual([item["symbol"] for item in results], ["GOOD"])
+        self.assertEqual(results[0]["max_score"], 60)
+        prices.assert_called_once_with("GOOD")
 
 
 class WatchlistBenchmarkTests(unittest.TestCase):
@@ -163,6 +195,45 @@ class WatchlistBenchmarkTests(unittest.TestCase):
         self.assertIn("N/A", output)
         self.assertIn("/50 (partial)", output)
         self.assertNotIn("/60", output)
+
+    def test_stale_and_nonfinite_benchmarks_yield_partial_scores(self):
+        good = make_history(25, include_volume=False)
+        stale = good.copy()
+        stale.loc[stale.index[-1], "Close"] = float("nan")
+        for bad, warning in (
+            (stale, "latest usable close is from 2024-02-02; expected NYSE session 2024-02-05"),
+            (good.assign(Close=float("inf")), "invalid closing prices"),
+            (good.assign(Close=0), "invalid closing prices"),
+        ):
+            with self.subTest(warning=warning):
+                def history(symbol):
+                    if symbol == "QQQ":
+                        return bad
+                    if symbol == "^GSPC":
+                        return good
+                    return make_history(25)
+
+                results, output, _, _ = run_with_mocks(["AAA", "BBB"], history)
+                self.assertEqual([result["max_score"] for result in results], [50, 50])
+                self.assertTrue(all(result["partial"] and result["market"] is None for result in results))
+                self.assertIn(f"Warning: QQQ (QQQ) {warning}", output)
+
+    def test_market_session_before_open_during_session_and_on_holidays(self):
+        for clock, expected in (
+            ("2024-02-05T14:29:00+00:00", date(2024, 2, 2)),
+            ("2024-02-05T14:30:00+00:00", BENCHMARK_SESSION),
+            ("2024-07-04T18:00:00+00:00", date(2024, 7, 3)),
+            ("2024-07-06T18:00:00+00:00", date(2024, 7, 5)),
+        ):
+            with self.subTest(clock=clock):
+                self.assertEqual(_expected_benchmark_session(datetime.fromisoformat(clock)), expected)
+
+    def test_market_uses_same_dated_bars_after_nyse_opens(self):
+        bars = make_history(25, include_volume=False).tz_localize("America/New_York")
+        with patch("src.analysis.market_analysis.get_price_history", return_value=bars):
+            market, warnings = load_shared_market_score(now=datetime.fromisoformat("2024-02-05T20:45:00+00:00"))
+        self.assertEqual(market["market_score"], 10)
+        self.assertEqual(warnings, [])
 
     def test_valid_benchmarks_produce_full_scores_out_of_60(self):
 

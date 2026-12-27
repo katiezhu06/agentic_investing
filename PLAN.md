@@ -27,8 +27,8 @@ What is already in place:
 What is unfinished or unused:
 
 - News scoring is optional via `--news`; it needs Finnhub credentials and FinBERT
-- `src/data/portfolio_data.py` is empty
-- Robinhood tokens in `.env` still need to be filled with `python -m src.robinhood_auth`
+- Read-only portfolio loading is implemented separately. Verification with an
+  explicitly selected Robinhood account and integration with scoring remain open.
 - There is no trade execution, LLM reasoning, or results website
 
 The README target is a closing-bell agent that retrieves the portfolio, scores holdings, explains the decision, and can act. The current code covers scoring, config, watchlist loading, and run history.
@@ -129,27 +129,26 @@ same day; old dates are not backfilled. Early-close days keep the configured tim
 - Remaining: verify one unattended trading-day run against the daily log and
   a successful `trigger_source: "schedule"` record in `data/runs.json`.
 
-## Phase 2: Robinhood Connection
+## Phase 2: Robinhood Connection (read-only work started)
 
 The agent cannot invest until it can read the account and submit orders. Cursor MCP is useful for interactive work in the IDE. The daily background job needs its own Robinhood client.
 
 ### 2.1 Authenticate and inspect
 
-- Sign in to the Robinhood MCP server
-- List the available account, portfolio, quote, and order tools
-- Record which tools the background job will need
+- Verified the signed-in tool catalog and inspected the read-only portfolio,
+  position and quote schemas. Watchlist access already works with the client.
 
 ### 2.2 Read-only integration
 
-Implement `src/data/portfolio_data.py` so the agent can load:
+The standalone `python -m src.data.portfolio_data` command uses `get_accounts`
+to validate the configured account, `get_portfolio` for cash and buying power,
+`get_equity_positions` for holdings, and `get_equity_quotes` for estimated
+position values. Offline checks cover pagination, missing data and account selection.
+Next, verify the read-only response for the selected account and decide which
+symbols should enter daily scoring.
 
-- Account cash and buying power
-- Current positions, quantities, average cost, and market value
-- Watchlist, if Robinhood exposes one
-
-Replace the hardcoded watchlist with portfolio symbols, with the current list kept as a fallback for local testing.
-
-At this stage the agent still only analyzes and saves results.
+The existing scheduled workflow scores Robinhood watchlists. Keep the portfolio
+command separate until the scoring universe is decided.
 
 ### 2.3 Decision policy
 

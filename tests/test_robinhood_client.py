@@ -17,6 +17,24 @@ WATCHLISTS = {"jsonrpc": "2.0", "result": {"structuredContent": {"watchlists": [
 
 
 class RobinhoodWatchlistTests(unittest.TestCase):
+    def test_invalid_mcp_results_raise_a_broker_error(self):
+        client = RobinhoodClient()
+        for response_body in (None, ["invalid"], {"result": None}, {"result": "private"}, {"result": []}):
+            with self.subTest(response_body=response_body), patch.object(
+                client, "_with_token_retry", return_value=response_body
+            ):
+                with self.assertRaisesRegex(RuntimeError, "Robinhood.*get_accounts") as error:
+                    client.get_accounts()
+                self.assertNotIn("private", str(error.exception))
+
+    def test_non_string_mcp_text_raises_a_broker_error(self):
+        client = RobinhoodClient()
+        reply = {"result": {"content": [{"type": "text", "text": {"private": "details"}}]}}
+        with patch.object(client, "_with_token_retry", return_value=reply):
+            with self.assertRaisesRegex(RuntimeError, "invalid MCP text") as error:
+                client.get_accounts()
+        self.assertNotIn("private", str(error.exception))
+
     def test_structured_and_text_results_read_the_same_watchlist(self):
         lists = {"watchlists": [{"id": "example-list"}]}
         items = {"items": [{"object_type": "instrument", "symbol": "AAPL"}]}

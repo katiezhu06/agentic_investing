@@ -121,6 +121,38 @@ class NewsScoreFormulaTests(unittest.TestCase):
 
 
 class FinbertInferenceTests(unittest.TestCase):
+    def test_bad_probabilities_are_inference_failures_not_scores(self):
+        fetched = {"status": "ok", "articles": [{"headline": "Apple beat estimates"}]}
+        incomplete = fake_classifier_result(0.8, 0.1)
+        incomplete[0].pop(1)  # No neutral probability.
+        bad_neutral = fake_classifier_result(0.8, 0.1)
+        bad_neutral[0][1]["score"] = float("nan")
+
+        for bad_output in (
+            fake_classifier_result(float("nan"), 0.1),
+            fake_classifier_result(float("inf"), 0.1),
+            fake_classifier_result(1.2, 0.1),
+            fake_classifier_result(0.8, -0.1),
+            bad_neutral,
+            incomplete,
+        ):
+            with (
+                self.subTest(bad_output=bad_output),
+                patch("src.analysis.news_analysis.get_company_news", return_value=fetched),
+                patch(
+                    "src.analysis.news_analysis.get_finbert_classifier",
+                    return_value=Mock(return_value=bad_output),
+                ),
+            ):
+                result = calculate_news_score("AAPL")
+            self.assertEqual(result["status"], "inference_failed")
+            self.assertIsNone(result["news_score"])
+            self.assertEqual(result["articles_analyzed"], 0)
+
+    def test_direct_formula_rejects_nonfinite_probabilities(self):
+        with self.assertRaisesRegex(ValueError, "invalid probability"):
+            article_score_from_probabilities(float("nan"), 0.1)
+
     def test_inference_failures_are_distinct_from_no_eligible_articles(self):
         articles = [
             {"headline": "Apple beat estimates"},

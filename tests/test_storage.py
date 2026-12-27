@@ -7,6 +7,8 @@ from threading import Barrier
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from datetime import date
+
 from src import storage
 
 
@@ -58,3 +60,45 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(runs_path.read_bytes(), before)
         self.assertEqual(list(self.data_dir.glob("*.tmp")), [])
         self.assertEqual(storage.get_run(run_id)["status"], "running")
+
+    def test_nonfinite_score_cannot_corrupt_saved_history(self):
+        run_id = storage.start_run()
+        runs_path = storage.get_runs_path()
+        before = runs_path.read_bytes()
+        result = {
+            "symbol": "TEST",
+            "total_score": 30,
+            "fundamental": {},
+            "technical": {},
+            "market": {"price_to_ma20_ratio": float("nan")},
+        }
+        with self.assertRaises(ValueError):
+            storage.save_run_success(run_id, ["TEST"], [result])
+        self.assertEqual(runs_path.read_bytes(), before)
+        self.assertEqual(list(self.data_dir.glob("*.tmp")), [])
+
+    def test_existing_nonfinite_history_does_not_block_new_runs(self):
+        run_id = storage.start_run()
+        runs_path = storage.get_runs_path()
+        legacy = json.loads(runs_path.read_text(encoding="utf-8"))
+        legacy["runs"][0]["market_snapshot"] = {"ratio": float("inf")}
+        runs_path.write_text(json.dumps(legacy), encoding="utf-8")
+
+        self.assertEqual(storage.start_run(), run_id + 1)
+        self.assertIsNone(storage.get_run(run_id)["market_snapshot"]["ratio"])
+        self.assertNotIn("Infinity", runs_path.read_text(encoding="utf-8"))
+
+    def test_failed_scheduled_run_can_retry_until_attempt_limit(self):
+        day = date(2026, 12, 28)
+
+        for _ in range(storage.SCHEDULED_MAX_ATTEMPTS):
+            run_id = storage.start_run("schedule", scheduled_date=day)
+            self.assertIsNotNone(run_id)
+            storage.save_run_failure(run_id, "test failure")
+
+        self.assertIsNone(storage.start_run("schedule", scheduled_date=day))
+        self.assertTrue(storage.scheduled_date_is_done(day))
+        self.assertEqual(
+            len(json.loads(storage.get_runs_path().read_text(encoding="utf-8"))["runs"]),
+            storage.SCHEDULED_MAX_ATTEMPTS,
+        )
