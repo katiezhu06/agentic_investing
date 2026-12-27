@@ -278,3 +278,15 @@ def get_latest_run():
     with _storage_lock():
         runs = _load_store()["runs"]
         return runs[-1] if runs else None
+
+
+def list_runs():
+    """Read history without creating a store; writes replace the file atomically."""
+    data = _read_json(get_settings().data_dir / "runs.json", _empty_store())
+    return data["runs"]
+
+
+def list_portfolio_snapshots():
+    """Read saved snapshots without creating a store."""
+    data = _read_json(get_settings().data_dir / "portfolio_snapshots.json", {"snapshots": []})
+    return data["snapshots"]
