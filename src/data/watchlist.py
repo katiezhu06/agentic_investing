@@ -8,18 +8,11 @@ logger = logging.getLogger(__name__)
 STOCK_OBJECT_TYPES = {"instrument", "tokenized_stock"}
 
 
-def get_watchlist():
-    """
-    Return stock symbols from the user's Robinhood watchlists.
-
-    Add or remove tickers in Robinhood. This project does not keep a local list.
-    Crypto, options, futures, and indexes are skipped because the current
-    scoring pipeline is for stocks and ETFs.
-    """
-
-    client = RobinhoodClient()
+def get_watchlist_entries(*, client=None):
+    """Return unique stock and ETF watchlist entries with names when available."""
+    client = client if client is not None else RobinhoodClient()
     watchlists = client.get_watchlists()
-    symbols = []
+    entries = {}
 
     for watchlist in watchlists:
         list_id = watchlist.get("id")
@@ -45,9 +38,19 @@ def get_watchlist():
                 continue
 
             symbol = str(symbol).strip().upper()
-            if symbol not in symbols:
-                symbols.append(symbol)
+            if not symbol:
+                continue
+            name = item.get("display_name") or item.get("name")
+            name = name.strip() if isinstance(name, str) else None
+            if symbol not in entries or (not entries[symbol]["name"] and name):
+                entries[symbol] = {"symbol": symbol, "name": name or None}
 
+    return list(entries.values())
+
+
+def get_watchlist():
+    """Return symbols for the existing watchlist scorer."""
+    symbols = [entry["symbol"] for entry in get_watchlist_entries()]
     if not symbols:
         logger.error("Robinhood watchlists contain no stock symbols")
         raise ValueError("Robinhood watchlists contain no stock symbols")
