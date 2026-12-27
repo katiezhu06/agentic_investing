@@ -231,6 +231,54 @@ MSFT    28                 12               10            N/A         50/60 (par
 
 Totals use each row's `max_score`: `/80` when market and news are both available, `/70` when only news is available, `/60` when only market is available, and `/50` when neither is available. Requested but unavailable components are marked `(partial)` and shown as `N/A`, not as a neutral score.
 
+### Daily background schedule
+
+The scheduler runs the same read-only analysis as the manual command. In
+`.env`, set `RUN_TIME` (24-hour `HH:MM`) and `TIMEZONE` (IANA name). The
+defaults are `12:45` and `America/Los_Angeles`. With `SKIP_WEEKENDS=true` and
+`SKIP_MARKET_HOLIDAYS=true`, it runs on NYSE trading days only. Early-close
+days still use the configured time.
+
+Run these commands from the repository root with the project environment active:
+
+```bash
+python -m src.scheduler --check  # Check the time and market calendar without scoring
+python -m src.scheduler         # Run one scheduler tick, then exit
+```
+
+Configure the OS to call the second command once a minute. The Python entry
+point checks the configured timezone, runs at most once per local date, and
+can catch up later that same day if the machine was asleep. It does not backfill
+earlier dates. Manual runs (`python -m src.main`) remain available, but a manual
+or scheduled start is skipped if an analysis is already running. A failed
+scheduled attempt is recorded once for the day; use the manual command to retry.
+Scheduled attempts log to the console and `data/logs/YYYY-MM-DD.log`, and
+their results are stored in `data/runs.json`. Add `--news` to the scheduled
+command if you want the optional news score.
+
+**macOS (launchd).** Copy the example and replace all `/absolute/path/to/agentic_investing`
+placeholders in the copy with your repository's absolute path:
+
+```bash
+mkdir -p "$HOME/Library/LaunchAgents" data/logs
+cp examples/com.agentic-investing.scheduler.plist "$HOME/Library/LaunchAgents/"
+# Edit the copy before running these commands.
+plutil -lint "$HOME/Library/LaunchAgents/com.agentic-investing.scheduler.plist"
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.agentic-investing.scheduler.plist"
+```
+
+To pause, run `launchctl bootout "gui/$(id -u)/com.agentic-investing.scheduler"`.
+To resume, run the `bootstrap` command again. To remove the job, pause it and
+delete the copied plist. The LaunchAgent runs while your user is logged in.
+
+**Windows (Task Scheduler).** Create a task that runs under your user account.
+Set a daily trigger starting at midnight, repeating every minute for one day,
+and enable **Run task as soon as possible after a scheduled start is missed**.
+Set the action's program to the absolute path of `.venv\Scripts\python.exe`,
+arguments to `-m src.scheduler`, and **Start in** to the repository root.
+For overlapping task instances, choose **Do not start a new instance**. Use
+**Disable** to pause, **Enable** to resume, and **Delete** to remove the task.
+
 ⸻
 
 Development Roadmap

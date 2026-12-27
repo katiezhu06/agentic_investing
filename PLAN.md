@@ -1,6 +1,6 @@
 # Remaining Work Plan
 
-This document is the implementation plan for the next stage of Agentic Investing. It records the current state, the remaining work, and the order of work. No feature work in this plan should start until the open decisions at the end are confirmed.
+This document records the remaining work and its order. Phase 0 is complete; Phase 1 is in progress. Decisions about trading, portfolio scope, and the website remain open for their respective phases.
 
 ## Current State
 
@@ -9,7 +9,7 @@ The project is a one-shot command-line scorer.
 - `python -m src.main` loads stock symbols from the user's Robinhood watchlists.
 - Each ticker is scored with fundamentals, technicals, and market trend from Yahoo Finance.
 - Logs are written to the console.
-- If any step fails, the run is saved as failed and no scores are printed.
+- Tickers with insufficient data are skipped; a run-level failure is saved as failed.
 - Successful and failed runs are saved to `data/runs.json`.
 
 What is already in place:
@@ -26,11 +26,10 @@ What is already in place:
 
 What is unfinished or unused:
 
-- `src/data/news_data.py` is a broken stub and is not imported
-- `src/analysis/news_analysis.py` always returns 0 and is not part of the total score
+- News scoring is optional via `--news`; it needs Finnhub credentials and FinBERT
 - `src/data/portfolio_data.py` is empty
 - Robinhood tokens in `.env` still need to be filled with `python -m src.robinhood_auth`
-- There is no scheduler, no trade execution, no LLM reasoning, and no website
+- There is no trade execution, LLM reasoning, or results website
 
 The README target is a closing-bell agent that retrieves the portfolio, scores holdings, explains the decision, and can act. The current code covers scoring, config, watchlist loading, and run history.
 
@@ -44,13 +43,13 @@ These three goals depend on a shared foundation: saved run history, configuratio
 
 ## Guiding Rules
 
-- Keep the current fail-fast rule. If data, scoring, or broker access fails, the agent logs the error and does nothing else.
+- Keep run-level failures explicit and preserve per-ticker skips for missing data.
 - Save every run, including failed runs, so the website can show what happened.
 - Treat live trading as a later, gated step. The first Robinhood connection should be read-only.
 - The website is a viewer of stored results. The daily job is the writer.
-- Prefer a small local stack that can run on this Windows machine.
+- Prefer a small local stack that can run on macOS and Windows.
 
-## Phase 0: Foundation
+## Phase 0: Foundation (complete)
 
 Do this before scheduling, trading, or the website.
 
@@ -93,9 +92,9 @@ Change `main()` so a run returns a structured result and writes it to the store.
 - Put real packages in `requirements.txt`.
 - Document the actual run command: `python -m src.main`.
 
-## Phase 1: Daily Background Schedule
+## Phase 1: Daily Background Schedule (in progress)
 
-The current program runs once and exits. The daily agent needs a trigger.
+The analysis runs once and exits. A scheduler tick decides whether to start it.
 
 ### Target behavior
 
@@ -104,33 +103,31 @@ The current program runs once and exits. The daily agent needs a trigger.
 - A second start while a run is already in progress is skipped and logged.
 - Manual runs still work with `python -m src.main`.
 
-### Proposed design
+### Implementation
 
-Use Windows Task Scheduler to launch a dedicated entry point, for example `python -m src.scheduler` or `python -m src.jobs.daily_run`.
-
-That entry point should:
-
-1. Set up logging to both console and a daily log file
-2. Check that today is a trading day
-3. Acquire a lock file so two runs cannot overlap
-4. Execute the analysis pipeline
-5. Persist the run
-6. Release the lock and exit
+Use macOS `launchd` or Windows Task Scheduler to call `python -m src.scheduler`
+once a minute. The entry point checks `RUN_TIME`, `TIMEZONE`, weekend settings,
+and the NYSE holiday calendar. A shared lock prevents both manual and scheduled
+runs from overlapping. A due attempt writes a daily log and saves its result
+and scheduled date to `data/runs.json`. Refer to the README for OS setup.
 
 Keep the long-running website separate from the daily job. The website can stay up; the analysis job should start, finish, and stop.
 
-### Default schedule proposal
+### Default schedule
 
-Run at **12:45 PM America/Los_Angeles** on trading days, which is 15 minutes before the US cash-market close. This matches the README closing-bell goal and leaves time to review a recommendation before the close.
-
-If the machine is asleep at that time, Task Scheduler should be set to run the job as soon as possible after wake.
+Run at **12:45 PM America/Los_Angeles** on trading days, 15 minutes before a
+regular US cash-market close. The first due tick after wake can catch up the
+same day; old dates are not backfilled. Early-close days keep the configured time.
 
 ### Phase 1 deliverables
 
-- Configured daily trigger
-- File logs under something like `data/logs/`
+- Scheduler entry point and OS setup instructions
+- File logs under `data/logs/`
 - Saved run records
-- A documented way to install, pause, and remove the scheduled task
+- Install, pause, and remove instructions in the README
+- macOS LaunchAgent installed and polling successfully in dry-run mode.
+- Remaining: verify one unattended trading-day run against the daily log and
+  a successful `trigger_source: "schedule"` record in `data/runs.json`.
 
 ## Phase 2: Robinhood Connection
 
@@ -257,8 +254,8 @@ Until news and portfolio fit exist, the website should label the total as a part
 
 ## Suggested Build Order
 
-1. Confirm the open decisions below
-2. Phase 0: config, SQLite run history, structured results
+1. Confirm decisions for each phase before starting that phase
+2. Phase 0: config, JSON run history, structured results (complete)
 3. Phase 1: daily background schedule
 4. Phase 3a: website that shows saved scores, logs, and price history
 5. Phase 2a: Robinhood read-only portfolio sync
@@ -271,9 +268,9 @@ The website can start after Phase 0 and Phase 1, using analysis results only. Tr
 
 ## Open Decisions
 
-Confirm these before implementation:
+Confirm the remaining decisions before their respective phases:
 
-1. **Daily run time.** Proposed default: 12:45 PM Pacific on trading days.
+1. **Daily run time.** Phase 1 uses the existing configurable default: 12:45 PM Pacific on trading days.
 2. **First trading mode.** Proposed default: analyze and display only, then dry-run orders, then live orders.
 3. **Universe.** Score current Robinhood holdings only, the hardcoded watchlist, or both.
 4. **Website stack.** Proposed default: FastAPI plus a simple local UI.

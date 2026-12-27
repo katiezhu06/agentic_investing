@@ -37,6 +37,11 @@ def _storage_lock():
     return FileLock(str(_ensure_data_dir() / ".history.lock"), timeout=30)
 
 
+def analysis_lock():
+    """Prevent manual and scheduled analysis from overlapping."""
+    return FileLock(str(_ensure_data_dir() / ".analysis.lock"), timeout=0)
+
+
 def _read_json(path, default):
     if not path.exists():
         return default
@@ -124,23 +129,35 @@ def _find_run(store, run_id):
     return None
 
 
-def start_run(trigger_source="manual"):
+def has_scheduled_run(day, *, finished_only=False):
+    with _storage_lock():
+        store = _read_json(get_runs_path(), _empty_store())
+        date_key = day.isoformat()
+        return any(
+            run.get("scheduled_date") == date_key
+            and (not finished_only or run.get("status") in {"success", "failed"})
+            for run in store.get("runs", [])
+        )
+
+
+def start_run(trigger_source="manual", *, scheduled_date=None):
     with _edit_store() as store:
         run_id = store["next_id"]
         store["next_id"] = run_id + 1
-        store["runs"].append(
-            {
-                "id": run_id,
-                "started_at": _utc_now(),
-                "finished_at": None,
-                "status": "running",
-                "trigger_source": trigger_source,
-                "watchlist": [],
-                "market_snapshot": None,
-                "error": None,
-                "scores": [],
-            }
-        )
+        run = {
+            "id": run_id,
+            "started_at": _utc_now(),
+            "finished_at": None,
+            "status": "running",
+            "trigger_source": trigger_source,
+            "watchlist": [],
+            "market_snapshot": None,
+            "error": None,
+            "scores": [],
+        }
+        if scheduled_date is not None:
+            run["scheduled_date"] = scheduled_date.isoformat()
+        store["runs"].append(run)
     logger.info("Started run %s from %s", run_id, trigger_source)
     return run_id
 

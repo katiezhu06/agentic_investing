@@ -2,6 +2,8 @@ import argparse
 import logging
 import sys
 
+from filelock import Timeout
+
 from config import get_settings
 from src.analysis.investment_score import (
     InsufficientMarketDataError,
@@ -10,7 +12,7 @@ from src.analysis.investment_score import (
 from src.analysis.market_analysis import load_shared_market_score
 from src.data.watchlist import get_watchlist
 from src.logging_setup import setup_logging
-from src.storage import save_run_failure, save_run_success, start_run
+from src.storage import analysis_lock, has_scheduled_run, save_run_failure, save_run_success, start_run
 
 
 logger = logging.getLogger(__name__)
@@ -145,8 +147,25 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
-def run_analysis(trigger_source="manual", include_news=False):
+def run_analysis(trigger_source="manual", include_news=False, *, scheduled_date=None):
     setup_logging()
+    lock = analysis_lock()
+    try:
+        lock.acquire()
+    except Timeout:
+        logger.warning("Skipping %s run: an analysis is already running", trigger_source)
+        return None
+
+    try:
+        if scheduled_date is not None and has_scheduled_run(scheduled_date):
+            logger.info("Skipping scheduled run: %s was already attempted", scheduled_date)
+            return None
+        return _run_analysis(trigger_source, include_news, scheduled_date)
+    finally:
+        lock.release()
+
+
+def _run_analysis(trigger_source, include_news, scheduled_date):
     settings = get_settings()
     logger.info("Starting investment analysis")
     logger.info(
@@ -158,7 +177,7 @@ def run_analysis(trigger_source="manual", include_news=False):
         include_news,
     )
 
-    run_id = start_run(trigger_source)
+    run_id = start_run(trigger_source, scheduled_date=scheduled_date)
     watchlist = None
 
     try:
@@ -190,6 +209,6 @@ if __name__ == "__main__":
         logger.exception("Analysis stopped because of an error. No results will be produced.")
         sys.exit(1)
 
-    if run_record["status"] != "success":
+    if run_record is not None and run_record["status"] != "success":
         print("Run failed:", run_record["error"])
         sys.exit(1)
