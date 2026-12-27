@@ -37,6 +37,7 @@ const run = {
     total_score: 41,
     max_score: 60,
     partial: true,
+    base_score: 41,
     fundamental: { fundamental_score: 21, details: { ROE: 5 } },
     technical: { technical_score: 11, details: { RSI: 2 } },
     market: { market_score: 9, details: {} },
@@ -61,6 +62,27 @@ afterEach(() => {
 });
 
 describe('Portfolio', () => {
+  it('filters unscored holdings and keeps watchlist-only rows out', async () => {
+    fetch.mockReturnValueOnce(response({
+      ...dashboard, session_date: row.session_date, analysis_status: 'success',
+      rows: [
+        { ...dashboard.rows[0], held: false, watched: true, scored: false, in_run: true },
+        { ...dashboard.rows[1], held: true, watched: true, scored: true, in_run: true },
+        { ...dashboard.rows[2], held: true, watched: false, scored: false, in_run: false },
+      ],
+    }));
+    open('/');
+    fireEvent.click(await screen.findByText('Unscored holdings (1)'));
+    expect(screen.getByText('Held only')).toBeTruthy();
+    expect(screen.getByText('Outside run')).toBeTruthy();
+    expect(screen.queryByText('SYN')).toBeNull();
+    expect(screen.queryByText('FIX')).toBeNull();
+    fireEvent.click(screen.getByText('Show all'));
+    expect(screen.getByText('Skipped')).toBeTruthy();
+    expect(screen.getByText('Held + watched')).toBeTruthy();
+  });
+
+
   it('distinguishes current value, captured snapshots, and missing quote data', async () => {
     fetch.mockReturnValueOnce(response(dashboard));
     open('/');
@@ -120,6 +142,21 @@ describe('Portfolio', () => {
 });
 
 describe('Research', () => {
+  it('separates news from base points and exposes skip reasons', async () => {
+    const record = { ...run, skipped: { MOCK: 'Missing EPS' },
+      scores: [{ ...run.scores[0], news: { news_score: 10 }, total_score: 51, max_score: 80 }] };
+    fetch.mockReturnValueOnce(response({ session_date: run.session_date, run: record }));
+    open('/analysis');
+    expect(await screen.findByText('41/60')).toBeTruthy();
+    expect(screen.getByText('News 10/20')).toBeTruthy();
+    fireEvent.click(screen.getByText('Unscored (1)'));
+    expect(screen.getByText('Missing EPS')).toBeTruthy();
+    expect(screen.queryByText('SYN')).toBeNull();
+    fireEvent.click(screen.getByText('Show all'));
+    expect(screen.getByText('SYN')).toBeTruthy();
+  });
+
+
   it('uses the requested market date without carrying forward a prior run', async () => {
     fetch.mockReturnValueOnce(response({ session_date: '2025-11-29', run: null }));
     open('/analysis');
@@ -133,8 +170,8 @@ describe('Research', () => {
     open('/analysis');
     expect(await screen.findByText('Hold')).toBeTruthy();
     expect(screen.getByText('Insufficient data')).toBeTruthy();
-    expect(screen.getByText('Partial score')).toBeTruthy();
-    fireEvent.click(screen.getByText('Partial score'));
+    expect(screen.getByText('Base score')).toBeTruthy();
+    fireEvent.click(screen.getByText('Base score'));
     expect(screen.getByText('Synthetic rationale')).toBeTruthy();
     expect(screen.getByText('ROE')).toBeTruthy();
     expect(screen.getByText('RSI')).toBeTruthy();

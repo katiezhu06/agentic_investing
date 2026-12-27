@@ -82,7 +82,7 @@ def format_score_table(results, include_news=False):
     return "\n".join(lines)
 
 
-def run_watchlist(watchlist=None, include_news=False):
+def run_watchlist(watchlist=None, include_news=False, *, skipped=None):
     """
     Score each ticker on the watchlist.
 
@@ -114,6 +114,8 @@ def run_watchlist(watchlist=None, include_news=False):
                 include_news=include_news,
             )
         except InsufficientMarketDataError as error:
+            if skipped is not None:
+                skipped[error.symbol] = error.reason
             print(f"Skipping {error.symbol}: {error.reason}")
             logger.warning("Skipping %s: %s", error.symbol, error.reason)
             continue
@@ -179,19 +181,20 @@ def _run_analysis(trigger_source, include_news, scheduled_date):
         logger.info("Skipping scheduled run: %s has no remaining attempts", scheduled_date)
         return None
     watchlist = None
+    skipped = {}
 
     try:
         watchlist = get_watchlist()
-        results = run_watchlist(watchlist, include_news=include_news)
+        results = run_watchlist(watchlist, include_news=include_news, skipped=skipped)
 
         if not results:
             raise ValueError("No tickers could be scored")
 
-        run_record = save_run_success(run_id, watchlist, results)
+        run_record = save_run_success(run_id, watchlist, results, skipped=skipped)
         logger.info("Analysis complete for %s symbols", len(results))
         return run_record
     except Exception as exc:
-        run_record = save_run_failure(run_id, exc, watchlist)
+        run_record = save_run_failure(run_id, exc, watchlist, skipped=skipped)
         logger.exception("Run %s failed. No results will be produced.", run_id)
         return run_record
 
