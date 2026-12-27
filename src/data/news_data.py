@@ -164,6 +164,33 @@ def get_date_range(days=7):
     )
 
 
+def _normalize_article(article):
+    """Keep only rows with text and a sortable Finnhub timestamp."""
+    if not isinstance(article, dict):
+        return None
+
+    headline = article.get("headline")
+    summary = article.get("summary")
+    if not isinstance(headline, str) or not headline.strip():
+        return None
+    if summary is not None and not isinstance(summary, str):
+        return None
+
+    timestamp = article.get("datetime")
+    if timestamp is None:
+        timestamp = 0
+    elif type(timestamp) not in (int, str):
+        return None
+    try:
+        timestamp = int(timestamp)
+    except ValueError:
+        return None
+    if timestamp < 0:
+        return None
+
+    return {**article, "summary": summary or "", "datetime": timestamp}
+
+
 def _select_eligible_articles(articles, symbol, max_articles=MAX_ARTICLES):
     eligible = []
     seen_headlines = set()
@@ -203,10 +230,13 @@ def _select_eligible_articles(articles, symbol, max_articles=MAX_ARTICLES):
     return eligible[:max_articles]
 
 
-def _http_get(url, params):
+def _http_get(url, params, api_key):
     import requests
 
-    return requests.get(url, params=params, timeout=10)
+    # Keep the key out of request URLs and do not forward it on redirects.
+    return requests.get(
+        url, params=params, headers={"X-Finnhub-Token": api_key}, timeout=10, allow_redirects=False
+    )
 
 
 def get_company_news(symbol, days=7, max_articles=MAX_ARTICLES):
@@ -234,11 +264,10 @@ def get_company_news(symbol, days=7, max_articles=MAX_ARTICLES):
         "symbol": symbol,
         "from": from_date,
         "to": to_date,
-        "token": api_key,
     }
 
     try:
-        response = _http_get(FINNHUB_NEWS_URL, params)
+        response = _http_get(FINNHUB_NEWS_URL, params, api_key)
     except Exception as error:
         return {
             "status": "fetch_failed",
@@ -269,8 +298,21 @@ def get_company_news(symbol, days=7, max_articles=MAX_ARTICLES):
             "reason": "Finnhub returned an unexpected payload",
         }
 
+    valid_articles = []
+    for row in articles:
+        article = _normalize_article(row)
+        if article is not None:
+            valid_articles.append(article)
+
+    if articles and not valid_articles:
+        return {
+            "status": "fetch_failed",
+            "articles": [],
+            "reason": "Finnhub returned no valid article rows",
+        }
+
     return {
         "status": "ok",
-        "articles": _select_eligible_articles(articles, symbol, max_articles),
+        "articles": _select_eligible_articles(valid_articles, symbol, max_articles),
         "reason": None,
     }

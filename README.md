@@ -211,13 +211,20 @@ python -m src.main
 
 The default command scores fundamentals, technicals, and the shared market environment. It does not need a Finnhub key or FinBERT. Each run is saved to `data/runs.json`. If the run itself fails, it is saved with `status: failed`, no scores are printed, and the command exits with code 1. Tickers with missing or insufficient data are skipped.
 
+The market score requires usable S&P 500 and QQQ bars for the current NYSE
+session once it opens, or for the previous session before the open and on
+non-trading days. If either benchmark is stale or invalid, Market shows `N/A`.
+
 Optional news scores (`--news`)
 
 Install extra packages:
 
 python -m pip install transformers torch
 
-Set `FINNHUB_API_KEY` in your environment or a gitignored `.env` file. The key is not printed in logs.
+Set `FINNHUB_API_KEY` in your environment or a gitignored `.env` file. The key
+is sent in the Finnhub request header, not in the URL. Malformed news rows
+and invalid model outputs are skipped; if no articles can be scored, News
+shows `N/A` without dropping the other scores.
 
 Then run:
 

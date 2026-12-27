@@ -1,4 +1,9 @@
 import logging
+from datetime import datetime, timezone
+from math import isfinite
+from zoneinfo import ZoneInfo
+
+import exchange_calendars
 
 from src.data.market_data import get_price_history, prepare_benchmark_history
 
@@ -16,7 +21,11 @@ def _score_benchmark(history):
 
     ma20 = close.rolling(window=20).mean().iloc[-1]
     current = close.iloc[-1]
+    if not isfinite(current) or current <= 0 or not isfinite(ma20) or ma20 <= 0:
+        raise ValueError("the latest close and moving average must be finite and positive")
     ratio = current / ma20
+    if not isfinite(ratio):
+        raise ValueError("price-to-moving-average ratio is not finite")
 
     if current > ma20:
         score = 5
@@ -56,15 +65,26 @@ def calculate_market_score(sp500_history, qqq_history):
     }
 
 
-def load_shared_market_score():
+def _expected_benchmark_session(now):
+    """Use today's NYSE session after its open; otherwise use the last session."""
+    calendar = exchange_calendars.get_calendar("XNYS")
+    ny_date = now.astimezone(ZoneInfo("America/New_York")).date()
+    session = calendar.date_to_session(ny_date.isoformat(), direction="previous")
+    if now < calendar.session_open(session):
+        session = calendar.previous_session(session)
+    return session.date()
+
+
+def load_shared_market_score(*, now=None):
     """
     Fetch S&P 500 and QQQ once and build the shared market score.
 
-    If either benchmark is missing or too short, return None plus warnings.
+    If either benchmark is missing, invalid, or stale, return None plus warnings.
     The market score is omitted rather than counted as zero.
     """
 
     logger.info("Calculating shared market score")
+    expected_session = _expected_benchmark_session(now if now is not None else datetime.now(timezone.utc))
     histories = {}
     warnings = []
 
@@ -83,13 +103,25 @@ def load_shared_market_score():
             warnings.append(f"Warning: {name} ({symbol}) {reason}.")
             continue
 
+        last_session = usable.index[-1].date()
+        if last_session != expected_session:
+            warnings.append(
+                f"Warning: {name} ({symbol}) latest usable close is from {last_session}; "
+                f"expected NYSE session {expected_session}."
+            )
+            continue
+
         histories[symbol] = usable
 
     if len(histories) != len(BENCHMARKS):
         logger.warning("Shared market score unavailable: %s", warnings)
         return None, warnings
 
-    return calculate_market_score(histories["^GSPC"], histories["QQQ"]), warnings
+    try:
+        return calculate_market_score(histories["^GSPC"], histories["QQQ"]), warnings
+    except ValueError as error:
+        warnings.append(f"Warning: Market score unavailable ({error}).")
+        return None, warnings
 
 
 if __name__ == "__main__":

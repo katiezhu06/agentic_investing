@@ -48,7 +48,9 @@ def _read_json(path, default):
         return default
 
     with path.open("r", encoding="utf-8") as file:
-        return json.load(file)
+        # Older runs could contain NaN or Infinity. Read them as unavailable,
+        # so the next valid write can preserve the run and emit standard JSON.
+        return json.load(file, parse_constant=lambda _: None)
 
 
 def _write_json(path, payload):
@@ -58,7 +60,7 @@ def _write_json(path, payload):
             mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False
         ) as file:
             temp_path = Path(file.name)
-            json.dump(payload, file, indent=2)
+            json.dump(payload, file, indent=2, allow_nan=False)
             file.write("\n")
 
         # If replacement fails, leave the last good JSON file intact.
