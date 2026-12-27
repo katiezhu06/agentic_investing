@@ -5,7 +5,10 @@ import logging
 from datetime import datetime, time
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import exchange_calendars
+
 from config import get_settings
+from src import main as analysis_cli
 from src.logging_setup import setup_logging
 from src.storage import has_scheduled_run
 
@@ -14,9 +17,6 @@ logger = logging.getLogger(__name__)
 
 
 def _is_market_session(day):
-    # Load the exchange calendar only after the time and weekend checks pass.
-    import exchange_calendars
-
     return exchange_calendars.get_calendar("XNYS").is_session(day.isoformat())
 
 
@@ -63,10 +63,7 @@ def run_scheduled(*, now=None, include_news=False, check_only=False):
         return None
 
     setup_logging(log_date=day)
-    # Only a due run needs to load the scoring and market-data modules.
-    from src.main import run_analysis
-
-    return run_analysis("schedule", include_news=include_news, scheduled_date=day)
+    return analysis_cli.run_analysis("schedule", include_news=include_news, scheduled_date=day)
 
 
 def main(argv=None):
