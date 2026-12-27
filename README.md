@@ -315,6 +315,55 @@ arguments to `-m src.scheduler`, and **Start in** to the repository root.
 For overlapping task instances, choose **Do not start a new instance**. Use
 **Disable** to pause, **Enable** to resume, and **Delete** to remove the task.
 
+### Local React dashboard (Phase 3)
+
+From the repository root, with the Python environment active and Node.js
+installed (tested with Node 22):
+
+```bash
+python -m pip install -r requirements-web.txt
+npm --prefix frontend ci
+npm --prefix frontend run build
+python -m src.web
+```
+
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Set `WEB_PORT` in `.env`
+if that port is in use. The server binds to this Mac only. Keep the Robinhood
+account selected, `DRY_RUN=true`, and `LIVE_TRADING=false`.
+
+- **Portfolio:** Account value (including cash), changes between saved
+  snapshots, and the Robinhood watchlist plus any held stocks. The chart
+  shows change in account value, not investment return adjusted for deposits
+  or withdrawals. Prices are the latest regular-session trades provided by
+  Robinhood; a quote timestamp is shown when available. Dashboard requests
+  reuse data for up to 30 seconds; this is not a streaming quote feed.
+- **Today's Analysis:** The latest saved run for the current market date,
+  ranked by base points (fundamental 30 + technical 20 + market 10).
+  **Buy** starts at 48/60, **Sell** applies below 24/60 and **Hold** covers
+  the range in between. Missing market data yields **Insufficient data**.
+  Optional news appears separately out of 20, including for historical runs.
+  CLI totals and saved totals retain their original denominators.
+  The dashboard never sends orders.
+  Choose **Unscored** to inspect skipped symbols. Reasons are saved for new
+  runs, including failures where all symbols were skipped. Older runs may
+  have no recorded reason.
+- **Unscored holdings** on Portfolio filters current positions against the
+  latest run for today's New York date. A partial result counts as scored.
+  The table distinguishes skipped symbols from holdings outside that run.
+  Analysis still processes the watchlist only.
+- **Operations:** Browse saved analysis runs, including failures, for the
+  last 7 or 30 calendar days. Search by ticker or date. Each run has its own
+  details page. These are analysis records, not executed brokerage trades.
+
+To collect the chart data, add `--portfolio-snapshot` to the scheduler's
+once-per-minute command. On macOS add `<string>--portfolio-snapshot</string>`
+to `ProgramArguments` after `src.scheduler` in the installed LaunchAgent,
+then pause and resume it. This does not change `RUN_TIME` for the analysis
+job. The snapshot is attempted at the midpoint of the NYSE session (12:45 PM
+Eastern on regular days, earlier on short sessions) or within the following
+15 minutes. It records the actual capture time and does not backfill missed
+days. The chart needs at least two recorded sessions to draw a line.
+
 ⸻
 
 Development Roadmap
@@ -332,6 +381,7 @@ Completed
 * Robinhood watchlist loading
 * JSON run history
 * Structured run output
+* Local React dashboard and per-run details
 
 In Progress
 
@@ -340,7 +390,6 @@ In Progress
 * Portfolio risk analysis
 * LLM investment explanation module
 * Daily scheduled runs
-* Results website
 
 ⸻
 
