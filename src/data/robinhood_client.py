@@ -263,11 +263,16 @@ class RobinhoodClient:
         for item in content:
             if not isinstance(item, dict):
                 raise RuntimeError("Robinhood returned an invalid MCP content item")
-            if item.get("type") == "text" and item.get("text"):
+            if item.get("type") != "text":
+                continue
+            text = item.get("text")
+            if not isinstance(text, str):
+                raise RuntimeError("Robinhood returned invalid MCP text")
+            if text:
                 try:
-                    return json.loads(item["text"])
+                    return json.loads(text)
                 except json.JSONDecodeError:
-                    return {"text": item["text"]}
+                    return {"text": text}
         return payload
 
     def get_accounts(self):
@@ -308,24 +313,31 @@ class RobinhoodClient:
             batch = symbols[start:start + 20]
             try:
                 data = self.call_tool("get_equity_quotes", {"symbols": batch})
-            except (requests.RequestException, RuntimeError):
+                quotes.update(self._parse_quote_batch(data, batch))
+            except (requests.RequestException, RuntimeError, json.JSONDecodeError):
                 # Quotes are optional. Keep other batches and never log request details.
                 logger.warning("Robinhood quote request failed for %d symbols", len(batch))
-                continue
-            if not isinstance(data, dict) or "results" not in data:
-                raise RuntimeError("Robinhood returned an invalid quote response")
-            rows = data["results"]
-            if rows is not None and not isinstance(rows, list):
-                raise RuntimeError("Robinhood returned invalid quotes")
-            for row in rows or []:
-                if not isinstance(row, dict) or row.get("symbol") not in batch:
-                    raise RuntimeError("Robinhood returned an unexpected quote symbol")
-                quote = row.get("quote")
-                if quote is not None and not isinstance(quote, dict):
-                    raise RuntimeError("Robinhood returned an invalid stock quote")
-                if quote and quote.get("symbol", row["symbol"]) != row["symbol"]:
-                    raise RuntimeError("Robinhood returned a mismatched quote")
-                quotes[row["symbol"]] = quote or {}
+        return quotes
+
+    @staticmethod
+    def _parse_quote_batch(data, symbols):
+        if not isinstance(data, dict) or "results" not in data:
+            raise RuntimeError("Robinhood returned an invalid quote response")
+        rows = data["results"]
+        if rows is not None and not isinstance(rows, list):
+            raise RuntimeError("Robinhood returned invalid quotes")
+
+        quotes = {}
+        for row in rows or []:
+            if not isinstance(row, dict) or row.get("symbol") not in symbols:
+                raise RuntimeError("Robinhood returned an unexpected quote symbol")
+            symbol = row["symbol"]
+            quote = row.get("quote")
+            if quote is not None and not isinstance(quote, dict):
+                raise RuntimeError("Robinhood returned an invalid stock quote")
+            if quote and quote.get("symbol", symbol) != symbol:
+                raise RuntimeError("Robinhood returned a mismatched quote")
+            quotes[symbol] = quote or {}
         return quotes
 
     def get_watchlists(self):

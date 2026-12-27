@@ -1,6 +1,7 @@
 import unittest
 from decimal import Decimal
 from io import StringIO
+from json import JSONDecodeError
 from types import SimpleNamespace
 from unittest.mock import call, patch
 
@@ -113,6 +114,24 @@ class PortfolioReadTests(unittest.TestCase):
             main([])
         self.assertEqual(output.getvalue().strip(), "Equity positions: 1. Missing quotes: 1.")
 
+    def test_bad_quote_price_preserves_holdings_and_other_prices(self):
+        self.tool.side_effect = [
+            self.accounts, self.summary,
+            {"positions": [{"symbol": "AAPL", "quantity": "2"}, {"symbol": "MSFT", "quantity": "1"}]},
+            {"results": [
+                {"symbol": "AAPL", "quote": {"last_trade_price": "not a price"}},
+                {"symbol": "MSFT", "quote": {"last_trade_price": "42"}},
+            ]},
+        ]
+        with self.assertLogs("src.data.portfolio_data", level="WARNING") as logs:
+            result = load_portfolio()
+        self.assertEqual(result["cash"], Decimal("40.70"))
+        first, second = result["positions"]
+        self.assertIsNone(first["last_trade_price"])
+        self.assertIsNone(first["market_value"])
+        self.assertEqual(second["market_value"], Decimal("42"))
+        self.assertIn("invalid price", logs.output[0])
+
     def test_incomplete_or_nonfinite_data_fails(self):
         for invalid in ({"total_value": "0"}, {**self.summary, "cash": "NaN"}):
             with self.subTest(invalid=invalid):
@@ -128,19 +147,26 @@ class PortfolioReadTests(unittest.TestCase):
 
     def test_failed_quote_batch_preserves_other_batches(self):
         symbols = [f"TEST{i}" for i in range(41)]
-        self.tool.side_effect = [
-            {"results": [{"symbol": symbols[0], "quote": {"last_trade_price": "15"}}]},
+        for failed_batch in (
             RuntimeError("private broker details"),
-            {"results": [{"symbol": symbols[-1], "quote": {"last_trade_price": "42"}}]},
-        ]
-        with self.assertLogs("src.data.robinhood_client", level="WARNING") as logs:
-            quotes = self.client.get_equity_quotes(symbols)
-        self.assertEqual(quotes, {
-            symbols[0]: {"last_trade_price": "15"},
-            symbols[-1]: {"last_trade_price": "42"},
-        })
-        self.assertNotIn("private broker details", str(logs.output))
-        self.assertEqual(self.tool.call_count, 3)
+            JSONDecodeError("invalid JSON", "private broker details", 0),
+            {"results": [{"symbol": symbols[20], "quote": {"symbol": "UNEXPECTED"}}]},
+        ):
+            with self.subTest(failed_batch=failed_batch):
+                self.tool.reset_mock()
+                self.tool.side_effect = [
+                    {"results": [{"symbol": symbols[0], "quote": {"last_trade_price": "15"}}]},
+                    failed_batch,
+                    {"results": [{"symbol": symbols[-1], "quote": {"last_trade_price": "42"}}]},
+                ]
+                with self.assertLogs("src.data.robinhood_client", level="WARNING") as logs:
+                    quotes = self.client.get_equity_quotes(symbols)
+                self.assertEqual(quotes, {
+                    symbols[0]: {"last_trade_price": "15"},
+                    symbols[-1]: {"last_trade_price": "42"},
+                })
+                self.assertNotIn("private broker details", str(logs.output))
+                self.assertEqual(self.tool.call_count, 3)
 
     def test_quote_batches_cover_every_symbol(self):
         symbols = [f"TEST{i}" for i in range(21)]

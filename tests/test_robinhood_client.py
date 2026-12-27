@@ -27,6 +27,14 @@ class RobinhoodWatchlistTests(unittest.TestCase):
                     client.get_accounts()
                 self.assertNotIn("private", str(error.exception))
 
+    def test_non_string_mcp_text_raises_a_broker_error(self):
+        client = RobinhoodClient()
+        reply = {"result": {"content": [{"type": "text", "text": {"private": "details"}}]}}
+        with patch.object(client, "_with_token_retry", return_value=reply):
+            with self.assertRaisesRegex(RuntimeError, "invalid MCP text") as error:
+                client.get_accounts()
+        self.assertNotIn("private", str(error.exception))
+
     def test_structured_and_text_results_read_the_same_watchlist(self):
         lists = {"watchlists": [{"id": "example-list"}]}
         items = {"items": [{"object_type": "instrument", "symbol": "AAPL"}]}

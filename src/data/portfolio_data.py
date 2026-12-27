@@ -1,12 +1,16 @@
 """Read a single explicitly selected Robinhood portfolio without placing orders."""
 
 import argparse
+import logging
 from decimal import Decimal, InvalidOperation
 
 from requests import RequestException
 
 from config import get_settings
 from src.data.robinhood_client import RobinhoodClient
+
+
+logger = logging.getLogger(__name__)
 
 
 def _decimal(value, field, *, optional=False):
@@ -69,11 +73,19 @@ def load_portfolio():
 
     symbols = list(dict.fromkeys(position["symbol"] for position in positions))
     quotes = client.get_equity_quotes(symbols) if symbols else {}
+    invalid_prices = 0
     for position in positions:
         quote = quotes.get(position["symbol"], {})
-        price = _decimal(quote.get("last_trade_price"), "last_trade_price", optional=True)
+        try:
+            price = _decimal(quote.get("last_trade_price"), "last_trade_price", optional=True)
+        except ValueError:
+            # A bad quote should not hide a valid holding or balance.
+            invalid_prices += 1
+            price = None
         position["last_trade_price"] = price
         position["market_value"] = price * position["quantity"] if price is not None else None
+    if invalid_prices:
+        logger.warning("Robinhood returned an invalid price for %d positions", invalid_prices)
     return portfolio
 
 
