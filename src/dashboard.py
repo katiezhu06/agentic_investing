@@ -16,6 +16,7 @@ from src.storage import list_runs
 
 BUY_THRESHOLD = 0.80
 SELL_THRESHOLD = 0.40
+BASE_COMPONENTS = (("fundamental", 30), ("technical", 20), ("market", 10))
 
 
 def _price(value):
@@ -121,52 +122,74 @@ def _dashboard(history, holdings, rows, warnings):
     }
 
 
-def base_score(score):
-    """Recover the original core points even for historical news-inclusive runs."""
-    total, maximum = score.get("total_score"), score.get("max_score")
-    if not isinstance(total, (int, float)) or not isfinite(total):
-        return None
-    if score.get("partial") and score.get("market") is None:
-        return None
+def _valid_points(value, maximum):
+    return type(value) in (int, float) and 0 <= value <= maximum
+
+
+def _validate_total(score, total):
+    """Check the saved denominator and optional news against the component sum."""
+    maximum = score.get("max_score")
+    if maximum not in (60, 80):
+        return "The saved maximum must be 60, or 80 with news."
+    news = score.get("news")
+    points = news.get("news_score") if isinstance(news, dict) else None
     if maximum == 80:
-        news = (score.get("news") or {}).get("news_score")
-        if not isinstance(news, (int, float)) or not 0 <= news <= 20:
-            return None
-        total -= news
-    elif maximum != 60:
-        return None
-    return total if 0 <= total <= 60 else None
+        if not _valid_points(points, 20):
+            return "The saved total includes news but its points are missing or invalid."
+        total += points
+    elif points is not None:
+        return "The saved news points conflict with the 60-point maximum."
+    saved = score.get("total_score")
+    if not _valid_points(saved, maximum) or saved != total:
+        return "The saved total does not match the component scores."
+    return None
 
 
-def score_summary(score):
-    """Explain saved components without inferring missing points or using news."""
-    components = (("fundamental", 30), ("technical", 20), ("market", 10))
+def _component_summary(gaps):
+    gap = max(gaps.values())
+    if gap == 0:
+        return "all three components earned full points."
+    drivers = " and ".join(name for name, points in gaps.items() if points == gap)
+    unit = "point" if gap == 1 else "points"
+    return f"largest gap to full marks: {drivers} ({gap:g} {unit})."
+
+
+def score_view(score):
+    """Use the same validated points for ranking, the explanation and the label."""
     parts = []
-    gaps = []
-    for name, maximum in components:
-        value = (score.get(name) or {}).get(f"{name}_score")
-        if isinstance(value, (int, float)) and 0 <= value <= maximum:
+    gaps = {}
+    total = 0
+    for name, maximum in BASE_COMPONENTS:
+        component = score.get(name)
+        value = component.get(f"{name}_score") if isinstance(component, dict) else None
+        if _valid_points(value, maximum):
             parts.append(f"{name.title()} {value:g}/{maximum}")
-            gaps.append((maximum - value, name))
+            gaps[name] = maximum - value
+            total += value
         else:
             parts.append(f"{name.title()} unavailable")
 
     summary = ", ".join(parts)
-    if len(gaps) == len(components):
-        gap = max(points for points, _ in gaps)
-        if gap == 0:
-            return f"{summary} — all three components earned full points."
-        drivers = " and ".join(name for points, name in gaps if points == gap)
-        unit = "point" if gap == 1 else "points"
-        summary += f" — largest gap to full marks: {drivers} ({gap:g} {unit})"
-    return summary + "."
+    if len(gaps) != len(BASE_COMPONENTS):
+        problem = "A complete base score requires valid fundamental, technical and market points."
+    else:
+        problem = _validate_total(score, total)
+    if problem:
+        return {
+            **score,
+            "base_score": None,
+            "summary": f"{summary}. {problem}",
+            "suggestion": {"label": "Insufficient data", "reason": problem},
+        }
+    return {
+        **score,
+        "base_score": total,
+        "summary": f"{summary} — {_component_summary(gaps)}",
+        "suggestion": _suggestion_for_total(total),
+    }
 
 
-def suggestion_for_score(score):
-    total = base_score(score)
-    if total is None:
-        return {"label": "Insufficient data", "reason": "A complete base score requires fundamentals, technicals and market data."}
-
+def _suggestion_for_total(total):
     ratio = total / 60
     if ratio >= BUY_THRESHOLD:
         label = "Buy"
@@ -209,9 +232,7 @@ def _run_view(run, *, details=False):
             "error": run.get("error"),
             "skipped": run.get("skipped") or {},
             "scores": sorted(
-                ({**score, "base_score": base_score(score), "summary": score_summary(score),
-                  "suggestion": suggestion_for_score(score)}
-                 for score in scores),
+                (score_view(score) for score in scores),
                 key=lambda row: (row["base_score"] is None, -(row["base_score"] or 0), row["symbol"]),
             ),
         })

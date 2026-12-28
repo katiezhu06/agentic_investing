@@ -185,7 +185,7 @@ function comparePositions(a, b) {
   return right - left;
 }
 
-function Symbols({ rows, date, status, holdingsAvailable, currency }) {
+function Symbols({ rows, date, status, holdingsAvailable }) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState(savedSort);
   const [onlyUnscored, setOnlyUnscored] = useState(false);
@@ -254,7 +254,7 @@ function Symbols({ rows, date, status, holdingsAvailable, currency }) {
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Watchlist and holdings quotes">
           <table>
             <thead>
-              <tr><th scope="col">Symbol / name</th><th scope="col">Source</th><th scope="col">Analysis</th><th scope="col">Position value</th><th scope="col">Latest quote</th><th scope="col">Quote time</th><th scope="col">Shares</th></tr>
+              <tr><th scope="col">Symbol / name</th><th scope="col">Source</th><th scope="col">Analysis</th><th scope="col">Position value (USD)</th><th scope="col">Latest quote (USD)</th><th scope="col">Quote time</th><th scope="col">Shares</th></tr>
             </thead>
             <tbody>
               {visible.map((row) => (
@@ -266,7 +266,7 @@ function Symbols({ rows, date, status, holdingsAvailable, currency }) {
                   </th>
                   <td>{membership(row)}</td>
                   <td><span className={row.scored ? 'badge positive' : 'badge caution'}>{coverage(row, status)}</span></td>
-                  <td>{row.held === false ? '—' : money(positionValue(row), currency)}</td>
+                  <td>{row.held === false ? '—' : money(positionValue(row), 'USD')}</td>
                   <td>{number(row.price, { minimumFractionDigits: 2 })}</td>
                   <td className="muted"><Timestamp value={row.quote_time} /></td>
                   <td>{number(row.shares)}</td>
@@ -302,7 +302,7 @@ export function Portfolio() {
           )}
           <AccountValue portfolio={data.portfolio} history={data.history} />
           <Symbols rows={data.rows} date={data.session_date} status={data.analysis_status}
-            holdingsAvailable={data.portfolio != null} currency={data.portfolio?.currency} />
+            holdingsAvailable={data.portfolio != null} />
         </div>
       )}
     </>

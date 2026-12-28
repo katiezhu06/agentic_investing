@@ -122,8 +122,9 @@ export function RunContent({ run, link = false }) {
   const low = minimum === '' ? 0 : Number(minimum);
   const high = maximum === '' ? 60 : Number(maximum);
   const invalid = low < 0 || high > 60 || low > high;
+  const complete = scores.filter((score) => score.base_score != null);
   const visibleScores = hasRange
-    ? scores.filter(({ base_score: value }) => value != null && value >= low && value <= high)
+    ? complete.filter(({ base_score: value }) => value >= low && value <= high)
     : scores;
 
   function clearRange() {
@@ -164,7 +165,12 @@ export function RunContent({ run, link = false }) {
                 {onlyUnscored ? 'Show all' : `Unscored (${unscored.length})`}
               </button>
             )}
-            {hasRange && !invalid && <span className="tag" role="status">{visibleScores.length} of {scores.length} scores</span>}
+            {hasRange && !invalid && (
+              <div className="filter-counts" role="status">
+                <span>{visibleScores.length} of {complete.length} complete base scores matched</span>
+                <span>Hidden · {scores.length - complete.length} incomplete · {unscored.length} skipped or pending</span>
+              </div>
+            )}
           </div>
         )}
         {invalid ? (

@@ -515,6 +515,8 @@ tbody th { font-weight: 500; }
   font: inherit;
 }
 .base-range { border: 0; min-width: 0; padding: 0; margin: 0; }
+.filter-counts { display: grid; gap: 2px; font-size: .79rem; color: var(--muted); }
+.filter-counts span:first-child { font-weight: 650; color: var(--ink); }
 .base-range legend { float: left; line-height: 39px; margin-right: 3px; }
 .base-range input { width: 74px; }
 .base-range [aria-invalid="true"] { border-color: var(--negative); }

@@ -63,6 +63,18 @@ afterEach(() => {
 });
 
 describe('Portfolio', () => {
+  it('keeps US quotes and position values in USD for a EUR account', async () => {
+    fetch.mockReturnValueOnce(response({
+      ...dashboard, history: [], portfolio: { ...dashboard.portfolio, currency: 'EUR' },
+    }));
+    open('/');
+    expect(await screen.findByText('€130.00')).toBeTruthy();
+    expect(screen.getByText('Position value (USD)')).toBeTruthy();
+    expect(screen.getByText('Latest quote (USD)')).toBeTruthy();
+    expect(screen.getByText('$4.29')).toBeTruthy();
+    expect(screen.queryByText('€4.29')).toBeNull();
+  });
+
   it('distinguishes an empty account from a failed or filtered request', async () => {
     fetch.mockReturnValueOnce(response({ ...dashboard, rows: [], warnings: [] }));
     open('/');
@@ -208,6 +220,10 @@ describe('Research', () => {
     const min = await screen.findByLabelText('Minimum base score');
     const max = screen.getByLabelText('Maximum base score');
     const change = (input, value) => fireEvent.change(input, { target: { value } });
+    change(min, '0');
+    change(max, '60');
+    expect(screen.getByText('3 of 3 complete base scores matched')).toBeTruthy();
+    expect(screen.getByText('Hidden · 1 incomplete · 1 skipped or pending')).toBeTruthy();
     change(min, '40');
     change(max, '50');
     expect(screen.getByText('LOW')).toBeTruthy();
@@ -222,7 +238,9 @@ describe('Research', () => {
     expect(screen.getByRole('alert')).toBeTruthy();
     change(max, '');
     expect(screen.getByText('No scores in this range')).toBeTruthy();
+    expect(screen.getByText('0 of 3 complete base scores matched')).toBeTruthy();
     fireEvent.click(screen.getByText('Clear filters'));
+    expect(screen.queryByText(/skipped or pending/)).toBeNull();
     expect(screen.getByText('PART')).toBeTruthy();
     expect(screen.getByText('MOCK')).toBeTruthy();
     fireEvent.click(screen.getByText('Unscored (1)'));
