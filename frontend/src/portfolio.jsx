@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Activity, CircleAlert, Info, Layers3, TrendingDown, TrendingUp } from 'lucide-react';
+import { Activity, CircleAlert, Info, Layers3, Search, TrendingDown, TrendingUp } from 'lucide-react';
 import { useApi } from './api.js';
 import { elapsedSnapshotChange, money, number, numberOf, sessionDate, timestamp } from './format.js';
 import { EmptyState, Freshness, PageHeader, PanelHeading, RequestState, Timestamp } from './ui.jsx';
@@ -158,32 +158,103 @@ function coverage(row, status) {
   return row.in_run ? 'Skipped' : 'Outside run';
 }
 
+const sortKey = 'portfolio.symbolSort';
+
+function savedSort() {
+  try {
+    return localStorage.getItem(sortKey) === 'value' ? 'value' : 'symbol';
+  } catch {
+    return 'symbol';
+  }
+}
+
+function positionValue(row) {
+  const shares = numberOf(row.shares);
+  const price = numberOf(row.price);
+  if (shares === null) return null;
+  if (shares === 0) return 0;
+  return price === null ? null : shares * price;
+}
+
+function comparePositions(a, b) {
+  const left = positionValue(a);
+  const right = positionValue(b);
+  if (left === right) return a.symbol.localeCompare(b.symbol);
+  if (left === null) return 1;
+  if (right === null) return -1;
+  return right - left;
+}
+
 function Symbols({ rows, date, status, holdingsAvailable }) {
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState(savedSort);
   const [onlyUnscored, setOnlyUnscored] = useState(false);
   const missing = rows.filter((row) => row.held && !row.scored);
   const filtered = onlyUnscored && holdingsAvailable;
-  const visible = filtered ? missing : rows;
+  const term = query.trim().toLowerCase();
+  const visible = (filtered ? missing : rows).filter((row) =>
+    row.symbol.toLowerCase().includes(term) || row.name?.toLowerCase().includes(term),
+  );
+  visible.sort(sort === 'value' ? comparePositions : (a, b) => a.symbol.localeCompare(b.symbol));
+  const noHoldings = holdingsAvailable && rows.every((row) => row.held === false);
+  const count = visible.length === rows.length ? rows.length : `${visible.length} of ${rows.length}`;
+
+  function changeSort(event) {
+    const next = event.target.value;
+    setSort(next);
+    try {
+      localStorage.setItem(sortKey, next);
+    } catch {
+      // Sorting still works for this visit when browser storage is disabled.
+    }
+  }
+
+  function clearFilters() {
+    setQuery('');
+    setOnlyUnscored(false);
+  }
+
   return (
     <section className="panel symbols-panel" aria-labelledby="symbols">
       <PanelHeading Icon={Layers3} title="Watchlist & holdings" description={date ? `Analysis coverage · ${sessionDate(date)} (New York)` : "Current watchlist and holdings"} id="symbols">
-        <span className="tag">{rows.length} {rows.length === 1 ? 'symbol' : 'symbols'}</span>
+        <span className="tag" role="status">{count} {rows.length === 1 ? 'symbol' : 'symbols'}</span>
       </PanelHeading>
+      {noHoldings && rows.length > 0 && (
+        <p className="coverage-note">No current holdings. Showing your watchlist.</p>
+      )}
       {rows.length > 0 && (
         <div className="coverage-controls">
+          <label className="search-field">
+            <Search size={16} aria-hidden="true" />
+            <input type="search" aria-label="Search by ticker or company" placeholder="Ticker or company"
+              value={query} onChange={(event) => setQuery(event.target.value)} />
+          </label>
+          <label className="sort-control">Sort by
+            <select value={sort} onChange={changeSort}>
+              <option value="symbol">Symbol A–Z</option>
+              <option value="value">Position value ↓</option>
+            </select>
+          </label>
           <button className="button" disabled={!holdingsAvailable} aria-pressed={filtered}
             onClick={() => setOnlyUnscored(!onlyUnscored)}>
             {holdingsAvailable ? `Unscored holdings (${missing.length})` : 'Holdings unavailable'}
           </button>
-          {filtered && <button className="button" onClick={() => setOnlyUnscored(false)}>Show all</button>}
+          {(filtered || term) && <button className="button" onClick={clearFilters}>{term ? 'Clear filters' : 'Show all'}</button>}
         </div>
       )}
-      {filtered && !missing.length ? (
-        <EmptyState Icon={Layers3} title="No unscored holdings" />
+      {noHoldings && !rows.length ? (
+        <EmptyState Icon={Layers3} title="No current holdings">There are no positions in this account.</EmptyState>
+      ) : rows.length > 0 && !visible.length && term ? (
+        <EmptyState Icon={Search} title="No matching symbols">Clear filters to see all symbols.</EmptyState>
+      ) : filtered && !missing.length ? (
+        <EmptyState Icon={Layers3} title="No unscored holdings">
+          {noHoldings ? 'There are no positions in this account.' : 'All current holdings have a recorded score.'}
+        </EmptyState>
       ) : rows.length ? (
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Watchlist and holdings quotes">
           <table>
             <thead>
-              <tr><th scope="col">Symbol / name</th><th scope="col">Source</th><th scope="col">Analysis</th><th scope="col">Latest quote</th><th scope="col">Quote time</th><th scope="col">Shares</th></tr>
+              <tr><th scope="col">Symbol / name</th><th scope="col">Source</th><th scope="col">Analysis</th><th scope="col">Position value (USD)</th><th scope="col">Latest quote (USD)</th><th scope="col">Quote time</th><th scope="col">Shares</th></tr>
             </thead>
             <tbody>
               {visible.map((row) => (
@@ -195,6 +266,7 @@ function Symbols({ rows, date, status, holdingsAvailable }) {
                   </th>
                   <td>{membership(row)}</td>
                   <td><span className={row.scored ? 'badge positive' : 'badge caution'}>{coverage(row, status)}</span></td>
+                  <td>{row.held === false ? '—' : money(positionValue(row), 'USD')}</td>
                   <td>{number(row.price, { minimumFractionDigits: 2 })}</td>
                   <td className="muted"><Timestamp value={row.quote_time} /></td>
                   <td>{number(row.shares)}</td>

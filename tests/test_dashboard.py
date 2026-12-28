@@ -22,7 +22,7 @@ def score(symbol, total, maximum=60, partial=False):
         "partial": partial,
         "fundamental": {"fundamental_score": 23, "details": {"ROE": 8}},
         "technical": {"technical_score": 15, "details": {}},
-        "market": None,
+        "market": {"market_score": 10},
         "news": None,
     }
 
@@ -149,11 +149,11 @@ class AnalysisAndHistoryTests(unittest.TestCase):
         self.now = instant("2026-12-29T02:00:00+00:00")  # Still December 28 in New York.
         self.runs = [
             {"id": 1, "started_at": "2026-12-10T18:00:00+00:00", "status": "success",
-             "scores": [score("AAPL", 40)]},
+             "scores": [score("AAPL", 48)]},
             {"id": 2, "started_at": "2026-12-24T16:00:00+00:00", "status": "failed",
              "watchlist": ["AAPL"], "error": "Provider unavailable"},
             {"id": 3, "started_at": "2026-12-29T01:00:00+00:00", "status": "success",
-             "scores": [score("MSFT", 50)], "market_snapshot": {"market_score": 10}},
+             "scores": [score("MSFT", 48)], "market_snapshot": {"market_score": 10}},
         ]
         self.enterContext(patch("src.dashboard.list_runs", return_value=self.runs))
 
@@ -173,13 +173,14 @@ class AnalysisAndHistoryTests(unittest.TestCase):
         self.assertEqual(result["session_date"], "2026-12-28")
         [saved_score] = result["run"]["scores"]
         self.assertEqual(saved_score["suggestion"]["label"], "Buy")
+        self.assertIn("Fundamental 23/30", saved_score["summary"])
         self.assertEqual(saved_score["fundamental"]["details"], {"ROE": 8})
         self.assertIsNone(dashboard.today_analysis(now=instant("2026-12-29T18:00:00+00:00"))["run"])
 
     def test_news_does_not_change_base_ranking_or_label(self):
         run = self.runs[-1]
         run["scores"] = [
-            dict(score("B", 67, 80), news={"news_score": 20}),
+            dict(score("B", 67, 80), market={"market_score": 9}, news={"news_score": 20}),
             dict(score("C", 48, 60, True), market={"market_score": 10}, news={"news_score": None}),
             dict(score("A", 58, 80), news={"news_score": 10}),
             score("D", 50, 50, True),
@@ -192,10 +193,60 @@ class AnalysisAndHistoryTests(unittest.TestCase):
                          [("A", 48, "Buy"), ("C", 48, "Buy"), ("B", 47, "Hold"), ("D", None, "Insufficient data")])
         self.assertEqual(dashboard.operation_detail(1)["skipped"], {})
 
-    def test_suggestion_thresholds_and_partial_scores(self):
-        for total, partial, label in (
-            (48, False, "Buy"), (47, False, "Hold"), (24, False, "Hold"),
-            (23, False, "Sell"), (49, True, "Insufficient data"), (None, False, "Insufficient data"),
+    def test_summary_explains_largest_absolute_gap_without_news(self):
+        item = dict(score("TEST", 58, 80), market={"market_score": 10}, news={"news_score": 10})
+        summary = dashboard.score_view(item)["summary"]
+        self.assertIn("Fundamental 23/30, Technical 15/20, Market 10/10", summary)
+        self.assertIn("fundamental (7 points)", summary)
+        self.assertNotIn("news", summary)
+        item["technical"]["technical_score"] = 13
+        item["total_score"] = 56
+        self.assertIn("fundamental and technical (7 points)", dashboard.score_view(item)["summary"])
+
+    def test_summary_handles_missing_components_and_perfect_scores(self):
+        self.assertIn("Market unavailable", dashboard.score_view(dict(score("TEST", 38, 50, True), market=None))["summary"])
+        self.assertNotIn("largest gap", dashboard.score_view({})["summary"])
+        perfect = {"total_score": 60, "max_score": 60, "fundamental": {"fundamental_score": 30}, "technical": {"technical_score": 20},
+                   "market": {"market_score": 10}}
+        self.assertIn("full points", dashboard.score_view(perfect)["summary"])
+        self.assertIn("Market 0/10", dashboard.score_view(dict(perfect, total_score=50, market={"market_score": 0}))["summary"])
+
+    def test_missing_market_and_conflicting_totals_never_receive_a_recommendation(self):
+        run = self.runs[-1]
+        run["scores"] = [
+            dict(score("MISSING", 50), market=None),
+            score("CONFLICT", 50),
+            score("VALID", 48),
+        ]
+        valid, conflict, missing = dashboard.operation_detail(run["id"])["scores"]
+        self.assertEqual((valid["symbol"], valid["base_score"], valid["suggestion"]["label"]), ("VALID", 48, "Buy"))
+        self.assertIn("Market 10/10", valid["summary"])
+        for row, reason in [(missing, "Market unavailable"), (conflict, "does not match")]:
+            self.assertIsNone(row["base_score"])
+            self.assertEqual(row["suggestion"]["label"], "Insufficient data")
+            self.assertIn(reason, row["summary"])
+            self.assertIn(row["suggestion"]["reason"], row["summary"])
+
+    def test_reject_invalid_points_and_inconsistent_news(self):
+        for changes in (
+            {"technical": {"technical_score": True}},
+            {"fundamental": {"fundamental_score": 31}},
+            {"market": {"market_score": float("nan")}},
+            {"market": "bad"},
+            {"news": {"news_score": 10}},
+            {"max_score": 80, "total_score": 58},
+            {"max_score": 80, "total_score": 59, "news": {"news_score": 10}},
+            {"total_score": None},
         ):
-            with self.subTest(total=total, partial=partial):
-                self.assertEqual(dashboard.suggestion_for_score(score("TEST", total, partial=partial))["label"], label)
+            with self.subTest(changes=changes):
+                result = dashboard.score_view(dict(score("TEST", 48), **changes))
+                self.assertIsNone(result["base_score"])
+                self.assertEqual(result["suggestion"]["label"], "Insufficient data")
+
+    def test_suggestion_thresholds(self):
+        for total, label in ((48, "Buy"), (47, "Hold"), (24, "Hold"), (23, "Sell")):
+            with self.subTest(total=total):
+                item = score("TEST", total)
+                item["fundamental"]["fundamental_score"] = total // 2
+                item["technical"]["technical_score"] = total - total // 2 - 10
+                self.assertEqual(dashboard.score_view(item)["suggestion"]["label"], label)
