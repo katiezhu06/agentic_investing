@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { AlertCircle, CalendarDays, ChevronDown, ClipboardList, LineChart } from 'lucide-react';
 import { useApi } from './api.js';
 import { humanize, number, numberOf, sessionDate } from './format.js';
@@ -51,16 +52,17 @@ function ScoreBlock({ title, data, field, children }) {
 
 function ScoreCard({ score }) {
   const { symbol, suggestion, fundamental, technical, market, news } = score;
-  const hasTotal = numberOf(score.total_score) !== null && numberOf(score.max_score) !== null;
+  const newsPoints = numberOf(news?.news_score);
   return (
     <details className="score-card">
       <summary>
         <span className="ticker-cell">
           <span className="ticker-icon" aria-hidden="true">{symbol.slice(0, 1)}</span>
-          <span><strong>{symbol}</strong><span className="company">{score.partial ? 'Partial score' : 'Score breakdown'}</span></span>
+          <span><strong>{symbol}</strong><span className="company">{score.base_score == null ? 'Partial score' : 'Base score'}</span></span>
         </span>
         <span className="score-card-results">
-          <span className="score-total">{hasTotal ? <>{number(score.total_score)} <span>/ {number(score.max_score)}</span></> : 'Not scored'}</span>
+          <span className="score-total">{score.base_score == null ? 'Incomplete' : `${number(score.base_score)}/60`}</span>
+          <span className="news-points">News {newsPoints === null ? (news ? 'unavailable' : 'off') : `${number(newsPoints)}/20`}</span>
           <Suggestion label={suggestion?.label} />
           <ChevronDown className="disclosure-icon" size={17} aria-hidden="true" />
         </span>
@@ -109,6 +111,7 @@ function RunSummary({ run, link }) {
 }
 
 export function RunContent({ run, link = false }) {
+  const [onlyUnscored, setOnlyUnscored] = useState(false);
   const scores = run.scores ?? [];
   const scoredSymbols = new Set(scores.map(({ symbol }) => symbol));
   const unscored = run.symbols.filter((symbol) => !scoredSymbols.has(symbol));
@@ -124,19 +127,25 @@ export function RunContent({ run, link = false }) {
         </div>
       )}
       <section className="panel scored-panel" aria-labelledby="score-results">
-        <PanelHeading Icon={LineChart} title="Symbol analysis" id="score-results" description="Read-only scoring suggestions. Open a symbol to see the inputs and rationale." />
+        <PanelHeading Icon={LineChart} title="Symbol analysis" id="score-results" description="Ranked by base score · Fundamental 30 + technical 20 + market 10. News is shown separately.">
+          {unscored.length > 0 && (
+            <button className="button" aria-pressed={onlyUnscored} onClick={() => setOnlyUnscored(!onlyUnscored)}>
+              {onlyUnscored ? 'Show all' : `Unscored (${unscored.length})`}
+            </button>
+          )}
+        </PanelHeading>
         {scores.length === 0 && !unscored.length ? (
           <EmptyState Icon={LineChart} title="No scores recorded">
             {run.status === 'running' ? 'This run is still in progress.' : 'This run has no saved symbol scores.'}
           </EmptyState>
         ) : (
           <div className="score-list">
-            {scores.map((score) => <ScoreCard key={score.symbol} score={score} />)}
+            {(!onlyUnscored || !unscored.length) && scores.map((score) => <ScoreCard key={score.symbol} score={score} />)}
             {unscored.map((symbol) => (
               <div className="unscored-record" key={symbol}>
                 <span className="ticker-cell">
                   <span className="ticker-icon" aria-hidden="true">{symbol.slice(0, 1)}</span>
-                  <span><strong>{symbol}</strong><span className="company">No score recorded</span></span>
+                  <span><strong>{symbol}</strong><span className="company">{run.skipped?.[symbol] ?? (run.status === 'running' ? 'Waiting for results' : 'No reason recorded')}</span></span>
                 </span>
                 <Suggestion label={run.status === 'success' ? 'Insufficient data' : run.status === 'running' ? 'Pending' : 'Not scored'} />
               </div>
@@ -161,7 +170,7 @@ export function Today() {
         {data && <span className="date-chip"><CalendarDays size={16} aria-hidden="true" /><time dateTime={data.session_date}>{sessionDate(data.session_date)}</time></span>}
       </PageHeader>
       {!data ? <RequestState request={request} subject="today's analysis" /> : data.run ? (
-        <RunContent run={data.run} link />
+        <RunContent key={data.run.id} run={data.run} link />
       ) : (
         <section className="panel">
           <EmptyState Icon={CalendarDays} title="No analysis for this date">

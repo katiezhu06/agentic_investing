@@ -111,6 +111,18 @@ class WatchlistMissingDataTests(unittest.TestCase):
         self.assertEqual([result["symbol"] for result in results], ["GOOD"])
         self.assertEqual(results[0]["max_score"], 60)
 
+    def test_history_timeout_is_distinct_from_empty_history(self):
+        skipped = {}
+        with (
+            patch("src.main.load_shared_market_score", return_value=(None, [])),
+            patch("src.analysis.investment_score.get_stock_info", return_value=FAKE_STOCK_INFO),
+            patch("src.data.market_data.yf.Ticker") as ticker,
+            patch("sys.stdout", StringIO()),
+        ):
+            ticker.return_value.history.side_effect = [TimeoutError("private url"), None]
+            self.assertEqual(run_watchlist(["SLOW", "EMPTY"], skipped=skipped), [])
+        self.assertEqual(skipped, {"SLOW": "Price history request timed out", "EMPTY": "no price history"})
+
     def test_bad_fundamentals_skip_only_the_affected_tickers(self):
         valid = {"returnOnEquity": "0.20", "profitMargins": 0.18, "trailingPE": 20, "trailingEps": 6}
         fundamentals = [

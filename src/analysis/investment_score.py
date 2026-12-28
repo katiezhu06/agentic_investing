@@ -2,8 +2,7 @@ import logging
 
 from src.analysis.fundamental_analysis import calculate_fundamental_score
 from src.analysis.technical_analysis import TechnicalDataError, calculate_technical_score
-from src.data.market_data import get_stock_info
-from src.data.market_data import get_price_history, prepare_price_history
+from src.data.market_data import MarketDataError, get_stock_info, get_price_history, prepare_price_history
 
 
 logger = logging.getLogger(__name__)
@@ -39,19 +38,11 @@ def calculate_investment_score(symbol, market=None, include_news=False):
 
     try:
         stock_data = get_stock_info(symbol)
-    except Exception as error:
-        raise InsufficientMarketDataError(
-            symbol,
-            f"market data could not be fetched ({error})",
-        ) from error
-
-    try:
         history = get_price_history(symbol)
+    except MarketDataError as error:
+        raise InsufficientMarketDataError(symbol, str(error)) from error
     except Exception as error:
-        raise InsufficientMarketDataError(
-            symbol,
-            f"market data could not be fetched ({error})",
-        ) from error
+        raise InsufficientMarketDataError(symbol, "Market data request failed") from error
 
     usable_history, reason = prepare_price_history(history)
 

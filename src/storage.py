@@ -207,13 +207,14 @@ def start_run(trigger_source="manual", *, scheduled_date=None):
     return run_id
 
 
-def save_run_success(run_id, watchlist, results):
+def save_run_success(run_id, watchlist, results, *, skipped=None):
     with _edit_store() as store:
         run = _find_run(store, run_id)
 
         if run is None:
             raise ValueError(f"Run {run_id} was not found")
 
+        run["skipped"] = dict(skipped or {})
         run["finished_at"] = _utc_now()
         run["status"] = "success"
         run["watchlist"] = list(watchlist)
@@ -236,13 +237,14 @@ def save_run_success(run_id, watchlist, results):
     return run
 
 
-def save_run_failure(run_id, error, watchlist=None):
+def save_run_failure(run_id, error, watchlist=None, *, skipped=None):
     with _edit_store() as store:
         run = _find_run(store, run_id)
 
         if run is None:
             raise ValueError(f"Run {run_id} was not found")
 
+        run["skipped"] = dict(skipped or {})
         run["finished_at"] = _utc_now()
         run["status"] = "failed"
         run["error"] = str(error)

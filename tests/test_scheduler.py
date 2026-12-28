@@ -88,6 +88,16 @@ class SchedulerTests(unittest.TestCase):
                 scheduler.run_scheduled(now=instant(value), check_only=True)
                 self.assertIn("due by time and market calendar", output.call_args.args[0])
 
+    def test_all_skipped_run_keeps_reasons_after_scheduler_failure(self):
+        with (
+            patch("src.main.get_watchlist", return_value=["SLOW"]),
+            patch("src.main.load_shared_market_score", return_value=(None, [])),
+            patch("src.data.market_data.yf.Ticker", side_effect=TimeoutError("private url")),
+        ):
+            result = scheduler.run_scheduled(now=instant("2026-12-28T23:00:00+00:00"))
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(storage.get_latest_run()["skipped"], {"SLOW": "Stock info request timed out"})
+
     def test_catches_up_once_after_wake_and_stores_daily_log(self):
         result = {
             "symbol": "AAPL", "total_score": 40, "max_score": 60,
@@ -99,7 +109,7 @@ class SchedulerTests(unittest.TestCase):
         ):
             first = scheduler.run_scheduled(now=instant("2026-12-28T23:00:00+00:00"))
             second = scheduler.run_scheduled(now=instant("2026-12-29T04:00:00+00:00"))
-            score.assert_called_once_with(["AAPL"], include_news=False)
+            score.assert_called_once_with(["AAPL"], include_news=False, skipped={})
 
         self.assertEqual(first["status"], "success")
         self.assertEqual(first["trigger_source"], "schedule")
@@ -188,7 +198,7 @@ class SchedulerTests(unittest.TestCase):
             succeeded = scheduler.run_scheduled(now=instant("2026-12-28T21:01:00+00:00"))
             later = scheduler.run_scheduled(now=instant("2026-12-28T21:02:00+00:00"))
             self.assertEqual(watchlist.call_count, 2)
-            score.assert_called_once_with(["AAPL"], include_news=False)
+            score.assert_called_once_with(["AAPL"], include_news=False, skipped={})
 
         self.assertEqual(failed["status"], "failed")
         self.assertEqual(succeeded["status"], "success")
