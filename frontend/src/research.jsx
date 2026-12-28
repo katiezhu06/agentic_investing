@@ -50,8 +50,26 @@ function ScoreBlock({ title, data, field, children }) {
   );
 }
 
-function ScoreCard({ score }) {
-  const { symbol, suggestion, fundamental, technical, market, news } = score;
+function signed(points) {
+  return number(points, { signDisplay: 'exceptZero' });
+}
+
+function ScoreComparison({ comparison, session }) {
+  const { components, session_date: previous, run_id: id } = comparison;
+  return (
+    <section className="score-comparison" aria-label="Base score changes">
+      <p>Compared with <DetailLink id={id}>Run #{id}</DetailLink> · {sessionDate(previous)} → {sessionDate(session)}</p>
+      <dl>
+        {Object.entries(components).map(([name, change]) => (
+          <div key={name}><dt>{humanize(name)}</dt><dd>{signed(change)}</dd></div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function ScoreCard({ score, session }) {
+  const { symbol, comparison, suggestion, fundamental, technical, market, news } = score;
   const newsPoints = numberOf(news?.news_score);
   return (
     <details className="score-card">
@@ -61,7 +79,17 @@ function ScoreCard({ score }) {
           <span><strong>{symbol}</strong><span className="company">{score.base_score == null ? 'Partial score' : 'Base score'}</span></span>
         </span>
         <span className="score-card-results">
-          <span className="score-total">{score.base_score == null ? 'Incomplete' : `${number(score.base_score)}/60`}</span>
+          {comparison ? (
+            <span className="score-delta">
+              <span className="sr-only">Previous base score </span>{number(comparison.base_score)} →
+              <span className="score-total">{number(score.base_score)}/60</span>
+              <strong className={comparison.change > 0 ? 'positive' : comparison.change < 0 ? 'negative' : 'neutral'}>
+                {signed(comparison.change)} pts
+              </strong>
+            </span>
+          ) : (
+            <span className="score-total">{score.base_score == null ? 'Incomplete' : `${number(score.base_score)}/60`}</span>
+          )}
           <span className="news-points">News {newsPoints === null ? (news ? 'unavailable' : 'off') : `${number(newsPoints)}/20`}</span>
           <Suggestion label={suggestion?.label} />
           <ChevronDown className="disclosure-icon" size={17} aria-hidden="true" />
@@ -69,6 +97,11 @@ function ScoreCard({ score }) {
       </summary>
       <div className="score-card-body">
         {score.summary && <p className="score-summary">{score.summary}</p>}
+        {comparison ? (
+          <ScoreComparison comparison={comparison} session={session} />
+        ) : score.base_score != null && (
+          <p className="score-summary muted">No earlier complete base score for {symbol}.</p>
+        )}
         <div className="score-reason">
           <strong>Suggestion rationale</strong>
           <p>{suggestion?.reason || 'No rationale recorded.'}</p>
@@ -183,7 +216,7 @@ export function RunContent({ run, link = false }) {
           </EmptyState>
         ) : (
           <div className="score-list">
-            {(!onlyUnscored || !unscored.length) && visibleScores.map((score) => <ScoreCard key={score.symbol} score={score} />)}
+            {(!onlyUnscored || !unscored.length) && visibleScores.map((score) => <ScoreCard key={score.symbol} score={score} session={run.session_date} />)}
             {!hasRange && unscored.map((symbol) => (
               <div className="unscored-record" key={symbol}>
                 <span className="ticker-cell">

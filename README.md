@@ -365,6 +365,15 @@ account selected, `DRY_RUN=true`, and `LIVE_TRADING=false`.
   The dashboard validates the component sum against the saved total, including
   news when the maximum is 80. Missing components or conflicting totals show
   **Insufficient data** and are excluded from base-score ranking and filtering.
+- **Score changes:** Today's analysis and saved run details compare each
+  symbol with its nearest earlier successful run with a validated base score.
+  Open the card for both New York session dates, a link to the earlier run,
+  and signed fundamental, technical and market changes. News stays separate.
+  Multiple analyses on the same date can be compared. A missing baseline
+  shows a message instead of implying a zero change.
+- **Mobile holdings:** At 760 CSS pixels or less, tap a symbol to expand its
+  company name, source, estimated value, quote and quote time. The compact
+  list and desktop table share search, sorting and coverage filters.
 - **Operations:** Browse saved analysis runs, including failures, for the
   last 7 or 30 calendar days. Search by ticker or date. Each run has its own
   details page. These are analysis records, not executed brokerage trades.

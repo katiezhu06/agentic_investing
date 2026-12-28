@@ -63,6 +63,34 @@ afterEach(() => {
 });
 
 describe('Portfolio', () => {
+  it('opens compact position details and preserves filters when resizing to desktop', async () => {
+    const media = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    vi.stubGlobal('matchMedia', vi.fn(() => media));
+    fetch.mockReturnValueOnce(response({ ...dashboard, analysis_status: 'success', rows: [
+      { ...dashboard.rows[0], held: false, watched: true, scored: true },
+      { ...dashboard.rows[2], held: true, watched: true, scored: false, in_run: true },
+    ] }));
+    open('/');
+    const list = await screen.findByRole('list', { name: 'Watchlist and holdings' });
+    expect(screen.queryByRole('table')).toBeNull();
+    const summary = within(list).getByText('MOCK').closest('summary');
+    expect(summary.textContent).toContain('1.125 shares');
+    expect(summary.textContent).toContain('Skipped');
+    expect(summary.parentElement.open).toBe(false);
+    fireEvent.click(summary);
+    expect(summary.parentElement.open).toBe(true);
+    expect(within(summary.parentElement).getByText('Held + watched')).toBeTruthy();
+    expect(within(summary.parentElement).getByText('$4.29')).toBeTruthy();
+    expect(within(summary.parentElement).getByText('3.8125')).toBeTruthy();
+    expect(within(summary.parentElement).getByText(/1:24 PM EST/)).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'holding' } });
+    expect(screen.queryByText('SYN')).toBeNull();
+    media.matches = false;
+    act(() => media.addEventListener.mock.calls[0][1]());
+    expect(screen.getByRole('rowheader').textContent).toContain('MOCK');
+    expect(screen.queryByText('SYN')).toBeNull();
+  });
+
   it('keeps US quotes and position values in USD for a EUR account', async () => {
     fetch.mockReturnValueOnce(response({
       ...dashboard, history: [], portfolio: { ...dashboard.portfolio, currency: 'EUR' },
@@ -208,6 +236,21 @@ describe('Portfolio', () => {
 });
 
 describe('Research', () => {
+  it('shows score changes with session dates, component deltas and a link to the earlier run', async () => {
+    const comparison = { session_date: '2025-11-26', run_id: 8, base_score: 38, change: 3,
+      components: { fundamental: 0, technical: 4, market: -1 } };
+    const record = { ...run, scores: [{ ...run.scores[0], comparison }] };
+    fetch.mockReturnValueOnce(response({ session_date: run.session_date, run: record }));
+    open('/analysis');
+    expect(await screen.findByText('+3 pts')).toBeTruthy();
+    fireEvent.click(screen.getByText('Base score'));
+    const details = screen.getByRole('region', { name: 'Base score changes' });
+    expect(details.textContent).toContain('November 26, 2025 → November 28, 2025');
+    expect(details.textContent).toContain('Technical+4');
+    expect(details.textContent).toContain('Market-1');
+    expect(within(details).getByRole('link').getAttribute('href')).toBe('/operations/8');
+  });
+
   it('filters inclusive base points and restores skipped and partial records on reset', async () => {
     const record = { ...run, symbols: ['SYN', 'MOCK', 'LOW', 'HIGH', 'PART'], scores: [
       { ...run.scores[0], summary: 'Technical 11/20 is nine points below full marks.' },
@@ -278,6 +321,7 @@ describe('Research', () => {
     expect(screen.getByText('Insufficient data')).toBeTruthy();
     expect(screen.getByText('Base score')).toBeTruthy();
     fireEvent.click(screen.getByText('Base score'));
+    expect(screen.getByText('No earlier complete base score for SYN.')).toBeTruthy();
     expect(screen.getByText('Synthetic rationale')).toBeTruthy();
     expect(screen.getByText('ROE')).toBeTruthy();
     expect(screen.getByText('RSI')).toBeTruthy();
