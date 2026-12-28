@@ -138,6 +138,30 @@ def base_score(score):
     return total if 0 <= total <= 60 else None
 
 
+def score_summary(score):
+    """Explain saved components without inferring missing points or using news."""
+    components = (("fundamental", 30), ("technical", 20), ("market", 10))
+    parts = []
+    gaps = []
+    for name, maximum in components:
+        value = (score.get(name) or {}).get(f"{name}_score")
+        if isinstance(value, (int, float)) and 0 <= value <= maximum:
+            parts.append(f"{name.title()} {value:g}/{maximum}")
+            gaps.append((maximum - value, name))
+        else:
+            parts.append(f"{name.title()} unavailable")
+
+    summary = ", ".join(parts)
+    if len(gaps) == len(components):
+        gap = max(points for points, _ in gaps)
+        if gap == 0:
+            return f"{summary} — all three components earned full points."
+        drivers = " and ".join(name for points, name in gaps if points == gap)
+        unit = "point" if gap == 1 else "points"
+        summary += f" — largest gap to full marks: {drivers} ({gap:g} {unit})"
+    return summary + "."
+
+
 def suggestion_for_score(score):
     total = base_score(score)
     if total is None:
@@ -185,7 +209,8 @@ def _run_view(run, *, details=False):
             "error": run.get("error"),
             "skipped": run.get("skipped") or {},
             "scores": sorted(
-                ({**score, "base_score": base_score(score), "suggestion": suggestion_for_score(score)}
+                ({**score, "base_score": base_score(score), "summary": score_summary(score),
+                  "suggestion": suggestion_for_score(score)}
                  for score in scores),
                 key=lambda row: (row["base_score"] is None, -(row["base_score"] or 0), row["symbol"]),
             ),

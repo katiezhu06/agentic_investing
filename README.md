@@ -351,6 +351,16 @@ account selected, `DRY_RUN=true`, and `LIVE_TRADING=false`.
   latest run for today's New York date. A partial result counts as scored.
   The table distinguishes skipped symbols from holdings outside that run.
   Analysis still processes the watchlist only.
+- **Portfolio controls:** Search by ticker or company name in the loaded
+  table. Combine search with **Unscored holdings** and use **Clear filters**
+  to reset both. Sort alphabetically or by estimated position value (shares
+  times latest quote, highest first). Missing values sort last. The browser
+  saves only the sort preference for this table.
+- **Score review:** In today's analysis or a saved run, enter either or both
+  base-score limits (0–60, inclusive). A range of 40–50 includes both endpoints.
+  Incomplete and skipped rows reappear when filters are cleared. Expand a
+  score to see the component points and largest absolute gap to full marks.
+  The summary uses saved figures and excludes optional news.
 - **Operations:** Browse saved analysis runs, including failures, for the
   last 7 or 30 calendar days. Search by ticker or date. Each run has its own
   details page. These are analysis records, not executed brokerage trades.

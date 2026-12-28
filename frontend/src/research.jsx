@@ -68,6 +68,7 @@ function ScoreCard({ score }) {
         </span>
       </summary>
       <div className="score-card-body">
+        {score.summary && <p className="score-summary">{score.summary}</p>}
         <div className="score-reason">
           <strong>Suggestion rationale</strong>
           <p>{suggestion?.reason || 'No rationale recorded.'}</p>
@@ -112,9 +113,23 @@ function RunSummary({ run, link }) {
 
 export function RunContent({ run, link = false }) {
   const [onlyUnscored, setOnlyUnscored] = useState(false);
+  const [minimum, setMinimum] = useState('');
+  const [maximum, setMaximum] = useState('');
   const scores = run.scores ?? [];
   const scoredSymbols = new Set(scores.map(({ symbol }) => symbol));
   const unscored = run.symbols.filter((symbol) => !scoredSymbols.has(symbol));
+  const hasRange = minimum !== '' || maximum !== '';
+  const low = minimum === '' ? 0 : Number(minimum);
+  const high = maximum === '' ? 60 : Number(maximum);
+  const invalid = low < 0 || high > 60 || low > high;
+  const visibleScores = hasRange
+    ? scores.filter(({ base_score: value }) => value != null && value >= low && value <= high)
+    : scores;
+
+  function clearRange() {
+    setMinimum('');
+    setMaximum('');
+  }
   return (
     <div className="page-stack">
       <RunSummary run={run} link={link} />
@@ -127,21 +142,43 @@ export function RunContent({ run, link = false }) {
         </div>
       )}
       <section className="panel scored-panel" aria-labelledby="score-results">
-        <PanelHeading Icon={LineChart} title="Symbol analysis" id="score-results" description="Ranked by base score · Fundamental 30 + technical 20 + market 10. News is shown separately.">
-          {unscored.length > 0 && (
-            <button className="button" aria-pressed={onlyUnscored} onClick={() => setOnlyUnscored(!onlyUnscored)}>
-              {onlyUnscored ? 'Show all' : `Unscored (${unscored.length})`}
-            </button>
-          )}
-        </PanelHeading>
-        {scores.length === 0 && !unscored.length ? (
+        <PanelHeading Icon={LineChart} title="Symbol analysis" id="score-results" description="Ranked by base score · Fundamental 30 + technical 20 + market 10. News is shown separately." />
+        {(scores.length > 0 || unscored.length > 0) && (
+          <div className="score-controls">
+            {scores.length > 0 && (
+              <fieldset className="base-range">
+                <legend>Base score / 60</legend>
+                <input aria-label="Minimum base score" type="number" min="0" max="60" step="any"
+                  placeholder="Min" value={minimum} aria-invalid={invalid}
+                  onChange={(event) => { setMinimum(event.target.value); setOnlyUnscored(false); }} />
+                <span aria-hidden="true">–</span>
+                <input aria-label="Maximum base score" type="number" min="0" max="60" step="any"
+                  placeholder="Max" value={maximum} aria-invalid={invalid}
+                  onChange={(event) => { setMaximum(event.target.value); setOnlyUnscored(false); }} />
+              </fieldset>
+            )}
+            {hasRange && <button className="button" onClick={clearRange}>Clear filters</button>}
+            {unscored.length > 0 && (
+              <button className="button" aria-pressed={onlyUnscored}
+                onClick={() => { clearRange(); setOnlyUnscored(!onlyUnscored); }}>
+                {onlyUnscored ? 'Show all' : `Unscored (${unscored.length})`}
+              </button>
+            )}
+            {hasRange && !invalid && <span className="tag" role="status">{visibleScores.length} of {scores.length} scores</span>}
+          </div>
+        )}
+        {invalid ? (
+          <p className="range-error" role="alert">Use 0–60 and keep the minimum at or below the maximum.</p>
+        ) : hasRange && !visibleScores.length ? (
+          <EmptyState Icon={LineChart} title="No scores in this range">Change the limits or clear filters to see all results.</EmptyState>
+        ) : scores.length === 0 && !unscored.length ? (
           <EmptyState Icon={LineChart} title="No scores recorded">
             {run.status === 'running' ? 'This run is still in progress.' : 'This run has no saved symbol scores.'}
           </EmptyState>
         ) : (
           <div className="score-list">
-            {(!onlyUnscored || !unscored.length) && scores.map((score) => <ScoreCard key={score.symbol} score={score} />)}
-            {unscored.map((symbol) => (
+            {(!onlyUnscored || !unscored.length) && visibleScores.map((score) => <ScoreCard key={score.symbol} score={score} />)}
+            {!hasRange && unscored.map((symbol) => (
               <div className="unscored-record" key={symbol}>
                 <span className="ticker-cell">
                   <span className="ticker-icon" aria-hidden="true">{symbol.slice(0, 1)}</span>

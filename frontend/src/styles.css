@@ -320,7 +320,7 @@ th, td { padding: 11px 14px; border-top: 1px solid var(--soft-line); vertical-al
 thead th { background: #f8faf7; color: var(--muted); font-size: .73rem; font-weight: 700; }
 th:first-child, td:first-child { padding-left: 22px; }
 th:last-child, td:last-child { padding-right: 22px; text-align: right; }
-.symbols-panel :is(td, th):nth-child(4) { text-align: right; }
+.symbols-panel :is(td, th):is(:nth-child(4), :nth-child(5)) { text-align: right; }
 tbody th { font-weight: 500; }
 .ticker-cell { display: flex; gap: 9px; align-items: center; min-width: 0; }
 .ticker-cell strong { font-weight: 730; }
@@ -488,11 +488,47 @@ tbody th { font-weight: 500; }
   .spinner { animation: none; }
 }
 
-.coverage-controls { display: flex; gap: 8px; padding: 0 16px 12px; flex-wrap: wrap; }
+.coverage-note { padding: 0 22px 12px; color: var(--muted); font-size: .84rem; }
+.coverage-controls, .score-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 22px 16px;
+  flex-wrap: wrap;
+}
+.coverage-controls .search-field { flex: 1 1 195px; }
+.sort-control, .base-range {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  color: var(--muted);
+  font-size: .8rem;
+  font-weight: 650;
+}
+.sort-control select, .base-range input {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid #bbc9be;
+  border-radius: 7px;
+  padding: 7px;
+  height: 39px;
+  font: inherit;
+}
+.base-range { border: 0; min-width: 0; padding: 0; margin: 0; }
+.base-range legend { float: left; line-height: 39px; margin-right: 3px; }
+.base-range input { width: 74px; }
+.base-range [aria-invalid="true"] { border-color: var(--negative); }
+.range-error { color: var(--negative); padding: 0 22px 16px; font-size: .86rem; }
+.score-summary { padding: 0 0 10px; color: var(--ink); font-size: .85rem; line-height: 1.55; }
+@media (max-width: 600px) {
+  .coverage-controls, .score-controls, .range-error { padding-inline: 12px; }
+  .coverage-controls .search-field { flex-basis: 100%; }
+  .base-range { flex-wrap: wrap; }
+}
 .coverage-controls button[aria-pressed="true"] { background: var(--green-tint); }
 .coverage-controls button:disabled { cursor: default; opacity: .65; }
 .news-points { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
-.symbols-panel table { min-width: 740px; }
+.symbols-panel table { min-width: 860px; }
 .scored-panel .panel-heading { flex-wrap: wrap; }
 @media (max-width: 600px) {
   .score-card summary { flex-wrap: wrap; }

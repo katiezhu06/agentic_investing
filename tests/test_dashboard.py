@@ -173,6 +173,7 @@ class AnalysisAndHistoryTests(unittest.TestCase):
         self.assertEqual(result["session_date"], "2026-12-28")
         [saved_score] = result["run"]["scores"]
         self.assertEqual(saved_score["suggestion"]["label"], "Buy")
+        self.assertIn("Fundamental 23/30", saved_score["summary"])
         self.assertEqual(saved_score["fundamental"]["details"], {"ROE": 8})
         self.assertIsNone(dashboard.today_analysis(now=instant("2026-12-29T18:00:00+00:00"))["run"])
 
@@ -191,6 +192,23 @@ class AnalysisAndHistoryTests(unittest.TestCase):
         self.assertEqual([(r["symbol"], r["base_score"], r["suggestion"]["label"]) for r in view["scores"]],
                          [("A", 48, "Buy"), ("C", 48, "Buy"), ("B", 47, "Hold"), ("D", None, "Insufficient data")])
         self.assertEqual(dashboard.operation_detail(1)["skipped"], {})
+
+    def test_summary_explains_largest_absolute_gap_without_news(self):
+        item = dict(score("TEST", 58, 80), market={"market_score": 10}, news={"news_score": 10})
+        summary = dashboard.score_summary(item)
+        self.assertIn("Fundamental 23/30, Technical 15/20, Market 10/10", summary)
+        self.assertIn("fundamental (7 points)", summary)
+        self.assertNotIn("news", summary)
+        item["technical"]["technical_score"] = 13
+        self.assertIn("fundamental and technical (7 points)", dashboard.score_summary(item))
+
+    def test_summary_handles_missing_components_and_perfect_scores(self):
+        self.assertIn("Market unavailable", dashboard.score_summary(score("TEST", 38, 50, True)))
+        self.assertNotIn("largest gap", dashboard.score_summary({}))
+        perfect = {"fundamental": {"fundamental_score": 30}, "technical": {"technical_score": 20},
+                   "market": {"market_score": 10}}
+        self.assertIn("full points", dashboard.score_summary(perfect))
+        self.assertIn("Market 0/10", dashboard.score_summary(dict(perfect, market={"market_score": 0})))
 
     def test_suggestion_thresholds_and_partial_scores(self):
         for total, partial, label in (

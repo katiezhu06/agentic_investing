@@ -56,12 +56,67 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  localStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 describe('Portfolio', () => {
+  it('distinguishes an empty account from a failed or filtered request', async () => {
+    fetch.mockReturnValueOnce(response({ ...dashboard, rows: [], warnings: [] }));
+    open('/');
+    expect(await screen.findByText('No current holdings')).toBeTruthy();
+    expect(screen.queryByText('Clear filters')).toBeNull();
+  });
+
+  it('combines ticker and company search with coverage and clears both filters', async () => {
+    fetch.mockReturnValueOnce(response({ ...dashboard, rows: [
+      { ...dashboard.rows[0], held: false, scored: false },
+      { ...dashboard.rows[2], held: true, scored: false },
+    ] }));
+    open('/');
+    const search = await screen.findByRole('searchbox');
+    fireEvent.change(search, { target: { value: ' sYn ' } });
+    expect(screen.getByText('SYN')).toBeTruthy();
+    expect(screen.queryByText('MOCK')).toBeNull();
+    fireEvent.click(screen.getByText('Unscored holdings (1)'));
+    expect(screen.getByText('No matching symbols')).toBeTruthy();
+    fireEvent.change(search, { target: { value: 'holding' } });
+    expect(screen.getByText('MOCK')).toBeTruthy();
+    fireEvent.click(screen.getByText('Clear filters'));
+    expect(search.value).toBe('');
+    expect(screen.getByText('SYN')).toBeTruthy();
+    expect(screen.getByText('MOCK')).toBeTruthy();
+  });
+
+  it('sorts by value with unknowns last and restores only the sort preference', async () => {
+    fetch.mockImplementation(() => response(dashboard));
+    const first = open('/');
+    const sort = await screen.findByRole('combobox');
+    const symbols = () => screen.getAllByRole('rowheader').map((cell) => cell.querySelector('strong').textContent);
+    expect(symbols()).toEqual(['FIX', 'MOCK', 'SYN']);
+    fireEvent.change(sort, { target: { value: 'value' } });
+    expect(symbols()).toEqual(['MOCK', 'SYN', 'FIX']);
+    expect(screen.getByText('$4.29')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'SYN' } });
+    first.unmount();
+    open('/');
+    expect((await screen.findByRole('combobox')).value).toBe('value');
+    expect(symbols()).toEqual(['MOCK', 'SYN', 'FIX']);
+  });
+
+  it('keeps sorting usable when storage is blocked', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('Blocked'); });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Blocked'); });
+    fetch.mockReturnValueOnce(response(dashboard));
+    open('/');
+    const sort = await screen.findByRole('combobox');
+    expect(sort.value).toBe('symbol');
+    fireEvent.change(sort, { target: { value: 'value' } });
+    expect(sort.value).toBe('value');
+  });
+
   it('filters unscored holdings and keeps watchlist-only rows out', async () => {
     fetch.mockReturnValueOnce(response({
       ...dashboard, session_date: row.session_date, analysis_status: 'success',
@@ -82,7 +137,6 @@ describe('Portfolio', () => {
     expect(screen.getByText('Held + watched')).toBeTruthy();
   });
 
-
   it('distinguishes current value, captured snapshots, and missing quote data', async () => {
     fetch.mockReturnValueOnce(response(dashboard));
     open('/');
@@ -98,7 +152,7 @@ describe('Portfolio', () => {
     expect(within(held).getByText('3.8125')).toBeTruthy();
     expect(within(held).getByText('1.125')).toBeTruthy();
     expect(within(held).getByText(/1:24 PM EST/)).toBeTruthy();
-    expect(within(screen.getByRole('row', { name: /FIX/ })).getAllByText('Unavailable')).toHaveLength(2);
+    expect(within(screen.getByRole('row', { name: /FIX/ })).getAllByText('Unavailable')).toHaveLength(3);
     const slider = screen.getByRole('slider');
     expect(slider.getAttribute('aria-valuetext')).toMatch(/November 28, 2025: \$110\.00.*11:15 AM EST/);
     fireEvent.focus(slider);
@@ -142,6 +196,41 @@ describe('Portfolio', () => {
 });
 
 describe('Research', () => {
+  it('filters inclusive base points and restores skipped and partial records on reset', async () => {
+    const record = { ...run, symbols: ['SYN', 'MOCK', 'LOW', 'HIGH', 'PART'], scores: [
+      { ...run.scores[0], summary: 'Technical 11/20 is nine points below full marks.' },
+      { ...run.scores[0], symbol: 'LOW', base_score: 40 },
+      { ...run.scores[0], symbol: 'HIGH', base_score: 50 },
+      { ...run.scores[0], symbol: 'PART', base_score: null },
+    ] };
+    fetch.mockReturnValueOnce(response({ session_date: run.session_date, run: record }));
+    open('/analysis');
+    const min = await screen.findByLabelText('Minimum base score');
+    const max = screen.getByLabelText('Maximum base score');
+    const change = (input, value) => fireEvent.change(input, { target: { value } });
+    change(min, '40');
+    change(max, '50');
+    expect(screen.getByText('LOW')).toBeTruthy();
+    expect(screen.getByText('HIGH')).toBeTruthy();
+    expect(screen.queryByText('PART')).toBeNull();
+    expect(screen.queryByText('MOCK')).toBeNull();
+    fireEvent.click(screen.getByText('SYN'));
+    expect(screen.getByText(/nine points below/)).toBeTruthy();
+    change(min, '51');
+    expect(screen.getByRole('alert').textContent).toContain('minimum');
+    change(max, '61');
+    expect(screen.getByRole('alert')).toBeTruthy();
+    change(max, '');
+    expect(screen.getByText('No scores in this range')).toBeTruthy();
+    fireEvent.click(screen.getByText('Clear filters'));
+    expect(screen.getByText('PART')).toBeTruthy();
+    expect(screen.getByText('MOCK')).toBeTruthy();
+    fireEvent.click(screen.getByText('Unscored (1)'));
+    change(max, '40');
+    expect(screen.getByText('LOW')).toBeTruthy();
+    expect(screen.queryByText('MOCK')).toBeNull();
+  });
+
   it('separates news from base points and exposes skip reasons', async () => {
     const record = { ...run, skipped: { MOCK: 'Missing EPS' },
       scores: [{ ...run.scores[0], news: { news_score: 10 }, total_score: 51, max_score: 80 }] };
@@ -155,7 +244,6 @@ describe('Research', () => {
     fireEvent.click(screen.getByText('Show all'));
     expect(screen.getByText('SYN')).toBeTruthy();
   });
-
 
   it('uses the requested market date without carrying forward a prior run', async () => {
     fetch.mockReturnValueOnce(response({ session_date: '2025-11-29', run: null }));
