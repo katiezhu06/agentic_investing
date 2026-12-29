@@ -214,7 +214,56 @@ def _run_date(run):
     return market_date(stamp) if stamp is not None else None
 
 
-def _run_view(run, *, details=False):
+def _previous_scores(run, history, symbols):
+    """Walk older runs once, stopping at the first valid base score per symbol."""
+    remaining = set(symbols)
+    previous = {}
+    current_time = _timestamp(run.get("started_at"))
+    session = _run_date(run)
+    for older in reversed(history):
+        if not remaining:
+            break
+        if older["id"] >= run["id"] or older.get("status") != "success":
+            continue
+        stamp = _timestamp(older.get("started_at"))
+        day = _run_date(older)
+        if day is None or (session and day > session) or (stamp and current_time and stamp > current_time):
+            continue
+        for saved in older.get("scores") or []:
+            symbol = saved["symbol"]
+            if symbol not in remaining:
+                continue
+            checked = score_view(saved)
+            if checked["base_score"] is not None:
+                previous[symbol] = (older["id"], day.isoformat(), checked)
+                remaining.remove(symbol)
+    return previous
+
+
+def _scores_with_changes(run, history):
+    rows = [score_view(score) for score in run.get("scores") or []]
+    complete = {row["symbol"] for row in rows if row["base_score"] is not None}
+    previous = _previous_scores(run, history, complete)
+    for row in rows:
+        row["comparison"] = None
+        if row["base_score"] is None or row["symbol"] not in previous:
+            continue
+        previous_id, day, prior = previous[row["symbol"]]
+        changes = {}
+        for name, _ in BASE_COMPONENTS:
+            field = f"{name}_score"
+            changes[name] = row[name][field] - prior[name][field]
+        row["comparison"] = {
+            "run_id": previous_id,
+            "session_date": day,
+            "base_score": prior["base_score"],
+            "change": row["base_score"] - prior["base_score"],
+            "components": changes,
+        }
+    return sorted(rows, key=lambda row: (row["base_score"] is None, -(row["base_score"] or 0), row["symbol"]))
+
+
+def _run_view(run, *, history=None):
     session = _run_date(run)
     scores = run.get("scores") or []
     symbols = sorted(set((run.get("watchlist") or []) + [score["symbol"] for score in scores]))
@@ -226,27 +275,27 @@ def _run_view(run, *, details=False):
         "symbols": symbols,
         "scored_count": len(scores),
     })
-    if details:
+    if history is not None:
         view.update({
             "market_snapshot": run.get("market_snapshot"),
             "error": run.get("error"),
             "skipped": run.get("skipped") or {},
-            "scores": sorted(
-                (score_view(score) for score in scores),
-                key=lambda row: (row["base_score"] is None, -(row["base_score"] or 0), row["symbol"]),
-            ),
+            "scores": _scores_with_changes(run, history),
         })
     return view
 
 
-def _latest_run_on(day):
-    return next((run for run in reversed(list_runs()) if _run_date(run) == day), None)
+def _latest_run_on(day, history=None):
+    if history is None:
+        history = list_runs()
+    return next((run for run in reversed(history) if _run_date(run) == day), None)
 
 
 def today_analysis(*, now=None):
     today = market_date(now or datetime.now(timezone.utc))
-    run = _latest_run_on(today)
-    return {"session_date": today.isoformat(), "run": _run_view(run, details=True) if run is not None else None}
+    history = list_runs()
+    run = _latest_run_on(today, history)
+    return {"session_date": today.isoformat(), "run": _run_view(run, history=history) if run is not None else None}
 
 
 def operation_history(days, query, *, now=None):
@@ -265,5 +314,6 @@ def operation_history(days, query, *, now=None):
 
 
 def operation_detail(run_id):
-    run = next((run for run in list_runs() if run["id"] == run_id), None)
-    return _run_view(run, details=True) if run is not None else None
+    history = list_runs()
+    run = next((run for run in history if run["id"] == run_id), None)
+    return _run_view(run, history=history) if run is not None else None

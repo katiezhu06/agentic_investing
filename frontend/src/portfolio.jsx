@@ -1,5 +1,5 @@
-import { useId, useState } from 'react';
-import { Activity, CircleAlert, Info, Layers3, Search, TrendingDown, TrendingUp } from 'lucide-react';
+import { useId, useState, useSyncExternalStore } from 'react';
+import { Activity, ChevronDown, CircleAlert, Info, Layers3, Search, TrendingDown, TrendingUp } from 'lucide-react';
 import { useApi } from './api.js';
 import { elapsedSnapshotChange, money, number, numberOf, sessionDate, timestamp } from './format.js';
 import { EmptyState, Freshness, PageHeader, PanelHeading, RequestState, Timestamp } from './ui.jsx';
@@ -185,7 +185,57 @@ function comparePositions(a, b) {
   return right - left;
 }
 
+const compactLayout = '(max-width: 760px)';
+
+function subscribeLayout(update) {
+  const media = window.matchMedia?.(compactLayout);
+  media?.addEventListener('change', update);
+  return () => media?.removeEventListener('change', update);
+}
+
+function isCompact() {
+  return window.matchMedia?.(compactLayout).matches ?? false;
+}
+
+function positionLabel(row) {
+  return row.held === false ? '—' : money(positionValue(row), 'USD');
+}
+
+function shareLabel(row) {
+  if (row.held === false) return 'Watchlist only';
+  const shares = numberOf(row.shares);
+  if (shares === null) return 'Shares unknown';
+  return `${number(shares)} ${shares === 1 ? 'share' : 'shares'}`;
+}
+
+function MobilePositions({ rows, status }) {
+  return (
+    <ul className="position-list" aria-label="Watchlist and holdings">
+      {rows.map((row) => (
+        <li key={row.symbol}>
+          <details>
+            <summary>
+              <strong>{row.symbol}</strong>
+              <span>{shareLabel(row)}</span>
+              <span className={row.scored ? 'badge positive' : 'badge caution'}>{coverage(row, status)}</span>
+              <ChevronDown className="disclosure-icon" size={16} aria-hidden="true" />
+            </summary>
+            <dl>
+              <div><dt>Company</dt><dd>{row.name || 'Name unavailable'}</dd></div>
+              <div><dt>Source</dt><dd>{membership(row)}</dd></div>
+              <div><dt>Position value (USD)</dt><dd>{positionLabel(row)}</dd></div>
+              <div><dt>Latest quote (USD)</dt><dd>{number(row.price, { minimumFractionDigits: 2 })}</dd></div>
+              <div><dt>Quote time</dt><dd><Timestamp value={row.quote_time} /></dd></div>
+            </dl>
+          </details>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Symbols({ rows, date, status, holdingsAvailable }) {
+  const compact = useSyncExternalStore(subscribeLayout, isCompact);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState(savedSort);
   const [onlyUnscored, setOnlyUnscored] = useState(false);
@@ -250,6 +300,8 @@ function Symbols({ rows, date, status, holdingsAvailable }) {
         <EmptyState Icon={Layers3} title="No unscored holdings">
           {noHoldings ? 'There are no positions in this account.' : 'All current holdings have a recorded score.'}
         </EmptyState>
+      ) : rows.length && compact ? (
+        <MobilePositions rows={visible} status={status} />
       ) : rows.length ? (
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Watchlist and holdings quotes">
           <table>
@@ -266,7 +318,7 @@ function Symbols({ rows, date, status, holdingsAvailable }) {
                   </th>
                   <td>{membership(row)}</td>
                   <td><span className={row.scored ? 'badge positive' : 'badge caution'}>{coverage(row, status)}</span></td>
-                  <td>{row.held === false ? '—' : money(positionValue(row), 'USD')}</td>
+                  <td>{positionLabel(row)}</td>
                   <td>{number(row.price, { minimumFractionDigits: 2 })}</td>
                   <td className="muted"><Timestamp value={row.quote_time} /></td>
                   <td>{number(row.shares)}</td>

@@ -177,6 +177,45 @@ class AnalysisAndHistoryTests(unittest.TestCase):
         self.assertEqual(saved_score["fundamental"]["details"], {"ROE": 8})
         self.assertIsNone(dashboard.today_analysis(now=instant("2026-12-29T18:00:00+00:00"))["run"])
 
+    def test_changes_use_the_previous_valid_run_for_each_symbol_and_exclude_news(self):
+        self.runs[0]["scores"].append(score("MSFT", 48))
+        self.runs[1]["scores"] = [score("MSFT", 48)]  # Failed runs cannot be baselines.
+        prior = dict(score("MSFT", 55, 80), technical={"technical_score": 12}, news={"news_score": 10})
+        self.runs.insert(2, {"id": 3, "started_at": "2026-12-28T14:00:00+00:00", "status": "success",
+                             "scores": [prior]})
+        self.runs[-1].update(id=4, scores=[score("MSFT", 48), score("AAPL", 48), score("NEW", 48)])
+        current = dashboard.today_analysis(now=self.now)["run"]
+        rows = {row["symbol"]: row["comparison"] for row in current["scores"]}
+        self.assertEqual(rows["MSFT"], {
+            "run_id": 3, "session_date": "2026-12-28", "base_score": 45, "change": 3,
+            "components": {"fundamental": 0, "technical": 3, "market": 0},
+        })
+        self.assertEqual(rows["AAPL"]["run_id"], 1)
+        self.assertEqual(rows["AAPL"]["change"], 0)
+        self.assertIsNone(rows["NEW"])
+        [past] = dashboard.operation_detail(3)["scores"]
+        self.assertEqual(past["comparison"]["run_id"], 1)
+        self.assertEqual(past["comparison"]["change"], -3)
+        self.assertIsNone(dashboard.operation_detail(1)["scores"][0]["comparison"])
+
+    def test_changes_ignore_incomplete_mismatched_and_future_scores(self):
+        self.runs[0]["scores"] = [score("MSFT", 48)]
+        self.runs[1].update(status="success", scores=[
+            dict(score("MSFT", 38, 50, True), market=None), score("AAPL", 55),
+        ])
+        self.runs[-1]["scores"] = [
+            dict(score("MSFT", 48), technical={"technical_score": 17}, market={"market_score": 8}),
+            score("AAPL", 48), dict(score("PART", 38, 50, True), market=None),
+        ]
+        self.runs[0]["scores"].append(score("PART", 48))
+        self.runs.append({"id": 4, "started_at": "2026-12-30T19:00:00+00:00", "status": "success",
+                          "scores": [score("AAPL", 48)]})
+        changes = {row["symbol"]: row["comparison"] for row in dashboard.operation_detail(3)["scores"]}
+        self.assertIsNone(changes["AAPL"])
+        self.assertIsNone(changes["PART"])
+        self.assertEqual(changes["MSFT"]["run_id"], 1)
+        self.assertEqual(changes["MSFT"]["components"], {"fundamental": 0, "technical": 2, "market": -2})
+
     def test_news_does_not_change_base_ranking_or_label(self):
         run = self.runs[-1]
         run["scores"] = [
