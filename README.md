@@ -317,6 +317,26 @@ arguments to `-m src.scheduler`, and **Start in** to the repository root.
 For overlapping task instances, choose **Do not start a new instance**. Use
 **Disable** to pause, **Enable** to resume, and **Delete** to remove the task.
 
+### You vs. Pulse — local simulation preview
+
+Pulse is a rules-based agent. It evaluates only the fictional holdings and buy
+candidates you select. The challenge includes 50 fictional stocks across ten
+sectors, with simulated prices and component scores. These examples use no
+brokerage account, market API, or real orders.
+
+Run these commands from the repository root with Node 22.14 or later:
+
+```bash
+node frontend/src/challenge/preview.js --list
+node frontend/src/challenge/preview.js
+node frontend/src/challenge/preview.js NOVA-X:10 ARC-X:20 LUMA-X:40 HEAL-X:0
+```
+
+Each argument is a symbol and a whole-share quantity. Zero adds an eligible buy
+candidate. The preview uses $4,000 virtual cash and prints a decision and its
+evidence at the first simulated close. News is shown separately and does not
+rank buys. Orders in the paper engine settle at the next simulated open.
+
 ### Local React dashboard (Phase 3)
 
 **Public preview:** See [the public launch plan](PUBLIC_LAUNCH_PLAN.md) for
