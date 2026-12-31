@@ -83,7 +83,7 @@ export function Operations() {
 
   return (
     <>
-      <PageHeader eyebrow="Activity" title="Operations" description="Browse saved analysis runs, their status, and recorded results." />
+      <PageHeader eyebrow="Activity" title={import.meta.env.MODE === 'demo' ? "Run history" : "Operations"} description="Browse saved analysis runs, their status, and recorded results." />
       <section className="panel operations-panel" aria-labelledby="run-history">
         <PanelHeading Icon={ClipboardList} title="Run history" id="run-history">
           <div className="range-switch" role="group" aria-label="Run history date range">
@@ -121,7 +121,7 @@ export function RunDetail() {
   return (
     <>
       <Link to={returnTo} className="text-link back-link"><ArrowLeft size={16} aria-hidden="true" /> Run history</Link>
-      <PageHeader eyebrow="Operations / Run record" title="Analysis run" description="Review the saved inputs, outcomes, and suggestions for this run." />
+      <PageHeader eyebrow="Operations / Run record" title="Analysis run" description="Review the saved inputs, outcomes, and scores for this run." />
       {request.data ? <RunContent run={request.data} /> : <RequestState request={request} subject="this run" />}
     </>
   );

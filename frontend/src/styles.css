@@ -1,20 +1,20 @@
 :root {
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #172620;
-  background: #f5f6f1;
+  color: #231f1a;
+  background: #faf7ef;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   color-scheme: light;
-  --paper: #f5f6f1;
+  --paper: #faf7ef;
   --surface: #fff;
-  --ink: #172620;
+  --ink: #231f1a;
   --muted: #52635a;
   --line: #dce5dc;
   --soft-line: #e8ede7;
-  --green: #245c45;
-  --green-tint: #eaf3eb;
-  --focus: #317559;
+  --green: #a63e08;
+  --green-tint: #fff0e3;
+  --focus: #c74702;
   --positive: #226144;
   --negative: #973b31;
   --caution: #735212;
@@ -113,7 +113,7 @@ time, .account-amount, .change-value, td, .score-total, .score-block h3 span { f
   text-decoration: none;
 }
 .main-nav a:hover { background: #f0f3ed; color: var(--ink); }
-.main-nav a.active { color: #204e39; background: #e8efe7; border-color: #dbe8da; font-weight: 730; }
+.main-nav a.active { color: #922e00; background: #fff1e3; border-color: #ffccab; font-weight: 730; }
 .side-note {
   display: flex;
   align-items: flex-start;
@@ -352,7 +352,7 @@ tbody th { font-weight: 500; }
   font-weight: 730;
 }
 .button:hover { background: var(--green-tint); }
-.primary-button { background: #295841; color: #fff; border-color: #295841; }
+.primary-button { background: #a53700; color: #fff; border-color: #a53700; }
 .primary-button:hover { background: #1d4733; }
 .range-switch { display: inline-flex; align-items: stretch; gap: 3px; padding: 3px; background: #f1f4ef; border: 1px solid var(--soft-line); border-radius: 9px; width: fit-content; }
 .range-switch button { border: 1px solid transparent; border-radius: 6px; min-height: 34px; background: transparent; padding: 4px 9px; white-space: nowrap; color: var(--muted); font-size: .74rem; font-weight: 650; }
@@ -402,8 +402,9 @@ tbody th { font-weight: 500; }
 .score-card summary::-webkit-details-marker { display: none; }
 .score-card summary:hover, .score-card[open] summary { background: #f7faf6; }
 .score-card-results { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
-.score-total { font-size: .86rem; font-weight: 750; white-space: nowrap; }
-.score-total > span { color: var(--muted); font-weight: 500; }
+.score-total-group { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.score-total { font-size: .9rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.score-partial { color: var(--muted); font-size: .75rem; }
 .disclosure-icon { color: var(--muted); }
 .score-card[open] .disclosure-icon { transform: rotate(180deg); }
 .score-card-body { border-top: 1px solid var(--soft-line); padding: 12px; }
@@ -530,6 +531,7 @@ tbody th { font-weight: 500; }
 .coverage-controls button[aria-pressed="true"] { background: var(--green-tint); }
 .coverage-controls button:disabled { cursor: default; opacity: .65; }
 .news-points { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
+.news-points.has-news { color: var(--green); background: var(--green-tint); border-radius: 6px; padding: 3px 6px; font-weight: 700; }
 .symbols-panel table { min-width: 860px; }
 .scored-panel .panel-heading { flex-wrap: wrap; }
 @media (max-width: 600px) {
@@ -545,7 +547,6 @@ tbody th { font-weight: 500; }
   font-size: .78rem;
   font-variant-numeric: tabular-nums;
 }
-.score-delta .score-total { color: var(--ink); }
 .score-delta strong { color: var(--tone); }
 .score-comparison { padding: 0 0 12px; font-size: .8rem; color: var(--muted); }
 .score-comparison dl { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 7px; }

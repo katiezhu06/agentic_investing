@@ -1,0 +1,4 @@
+/analysis        /index.html   200
+/portfolio       /index.html   200
+/operations      /index.html   200
+/operations/:id  /index.html   200

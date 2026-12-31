@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, CalendarDays, ChevronDown, ClipboardList, LineChart } from 'lucide-react';
 import { useApi } from './api.js';
 import { humanize, number, numberOf, sessionDate } from './format.js';
@@ -70,27 +70,43 @@ function ScoreComparison({ comparison, session }) {
 
 function ScoreCard({ score, session }) {
   const { symbol, comparison, suggestion, fundamental, technical, market, news } = score;
+  const card = useRef(null);
+  useEffect(() => {
+    if (import.meta.env.MODE === 'demo' && location.hash === '#' + symbol) {
+      card.current.open = true;
+      card.current.scrollIntoView?.({ block: 'start' });
+      card.current.querySelector('summary')?.focus({ preventScroll: true });
+    }
+  }, [symbol]);
   const newsPoints = numberOf(news?.news_score);
+  const total = numberOf(score.total_score);
+  const maximum = numberOf(score.max_score);
+  const hasTotal = total !== null && maximum > 0 && total >= 0 && total <= maximum;
   return (
-    <details className="score-card">
+    <details ref={card} className="score-card">
       <summary>
         <span className="ticker-cell">
           <span className="ticker-icon" aria-hidden="true">{symbol.slice(0, 1)}</span>
-          <span><strong>{symbol}</strong><span className="company">{score.base_score == null ? 'Partial score' : 'Base score'}</span></span>
+          <strong>{symbol}</strong>
         </span>
         <span className="score-card-results">
-          {comparison ? (
-            <span className="score-delta">
-              <span className="sr-only">Previous base score </span>{number(comparison.base_score)} →
-              <span className="score-total">{number(score.base_score)}/60</span>
+          <span className="score-total-group">
+            <span className="score-total">{hasTotal ? `Total ${number(total)}/${number(maximum)}` : 'Total unavailable'}</span>
+            {hasTotal && score.partial && <span className="score-partial">(partial)</span>}
+          </span>
+          <span className={`news-points${newsPoints !== null ? ' has-news' : ''}`}>
+            News {newsPoints === null ? (news ? 'unavailable' : 'off') : `${number(newsPoints)}/20`}
+          </span>
+          <span className="score-delta">
+            <span>Base score</span>
+            {comparison && <span><span className="sr-only">Previous </span>{number(comparison.base_score)} →</span>}
+            <span>{score.base_score == null ? 'incomplete' : `${number(score.base_score)}/60`}</span>
+            {comparison && (
               <strong className={comparison.change > 0 ? 'positive' : comparison.change < 0 ? 'negative' : 'neutral'}>
                 {signed(comparison.change)} pts
               </strong>
-            </span>
-          ) : (
-            <span className="score-total">{score.base_score == null ? 'Incomplete' : `${number(score.base_score)}/60`}</span>
-          )}
-          <span className="news-points">News {newsPoints === null ? (news ? 'unavailable' : 'off') : `${number(newsPoints)}/20`}</span>
+            )}
+          </span>
           <Suggestion label={suggestion?.label} />
           <ChevronDown className="disclosure-icon" size={17} aria-hidden="true" />
         </span>
@@ -103,7 +119,7 @@ function ScoreCard({ score, session }) {
           <p className="score-summary muted">No earlier complete base score for {symbol}.</p>
         )}
         <div className="score-reason">
-          <strong>Suggestion rationale</strong>
+          <strong>{import.meta.env.MODE === 'demo' ? 'Scoring method' : 'Suggestion rationale'}</strong>
           <p>{suggestion?.reason || 'No rationale recorded.'}</p>
         </div>
         <div className="score-breakdown">
@@ -149,6 +165,8 @@ export function RunContent({ run, link = false }) {
   const [minimum, setMinimum] = useState('');
   const [maximum, setMaximum] = useState('');
   const scores = run.scores ?? [];
+  const newsRequested = scores.filter((score) => score.news != null);
+  const newsScored = newsRequested.filter((score) => numberOf(score.news.news_score) !== null).length;
   const scoredSymbols = new Set(scores.map(({ symbol }) => symbol));
   const unscored = run.symbols.filter((symbol) => !scoredSymbols.has(symbol));
   const hasRange = minimum !== '' || maximum !== '';
@@ -176,7 +194,9 @@ export function RunContent({ run, link = false }) {
         </div>
       )}
       <section className="panel scored-panel" aria-labelledby="score-results">
-        <PanelHeading Icon={LineChart} title="Symbol analysis" id="score-results" description="Ranked by base score · Fundamental 30 + technical 20 + market 10. News is shown separately." />
+        <PanelHeading Icon={LineChart} title="Symbol analysis" id="score-results" description="Totals include news when available. Rankings use the base score out of 60.">
+          {newsRequested.length > 0 && <span className="tag">News scored: {newsScored} of {newsRequested.length}</span>}
+        </PanelHeading>
         {(scores.length > 0 || unscored.length > 0) && (
           <div className="score-controls">
             {scores.length > 0 && (
@@ -242,7 +262,7 @@ export function Today() {
   const data = request.data;
   return (
     <>
-      <PageHeader eyebrow="Research" title="Today's analysis" description="Review the scoring run for the current New York market date.">
+      <PageHeader eyebrow="Research" title={import.meta.env.MODE === 'demo' ? "Sample analysis" : "Today's analysis"} description={import.meta.env.MODE === 'demo' ? "Open a symbol to see how its score changed. All inputs are fictional." : "Review the scoring run for the current New York market date."}>
         {data && <span className="date-chip"><CalendarDays size={16} aria-hidden="true" /><time dateTime={data.session_date}>{sessionDate(data.session_date)}</time></span>}
       </PageHeader>
       {!data ? <RequestState request={request} subject="today's analysis" /> : data.run ? (

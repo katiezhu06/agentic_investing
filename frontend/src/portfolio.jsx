@@ -339,8 +339,8 @@ export function Portfolio() {
   const data = request.data;
   return (
     <>
-      <PageHeader eyebrow="Overview" title="Portfolio" description="Account value, holdings, and the symbols you follow.">
-        {data && <Freshness value={data.as_of} />}
+      <PageHeader eyebrow="Overview" title={import.meta.env.MODE === 'demo' ? "Sample portfolio" : "Portfolio"} description="Account value, holdings, and the symbols you follow.">
+        {import.meta.env.MODE !== 'demo' && data && <Freshness value={data.as_of} />}
       </PageHeader>
       {!data ? <RequestState request={request} subject="the portfolio" /> : (
         <div className="page-stack">
