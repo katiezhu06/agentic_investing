@@ -15,7 +15,7 @@ const links = [
 function NotFound() {
   return (
     <>
-      <PageHeader eyebrow="Investment Desk" title="Page not found" />
+      <PageHeader eyebrow="Kandy Pulse" title="Page not found" />
       <div className="panel">
         <EmptyState title="This address has no dashboard page">
           <Link className="text-link" to="/">Return to portfolio</Link>
@@ -34,7 +34,7 @@ export function App() {
     ?? (/^\/operations\/[^/]+$/.test(normalizedPath) ? 'Analysis run' : 'Page not found');
 
   useEffect(() => {
-    document.title = `${current} · Investment Desk`;
+    document.title = `${current} · Kandy Pulse`;
   }, [current]);
 
   useEffect(() => {
@@ -49,9 +49,9 @@ export function App() {
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
       <aside className="sidebar">
-        <Link className="wordmark" to="/" aria-label="Investment Desk portfolio">
+        <Link className="wordmark" to="/" aria-label="Kandy Pulse portfolio">
           <span className="wordmark-icon"><ChartNoAxesCombined size={22} strokeWidth={2} aria-hidden="true" /></span>
-          <span>Investment Desk<small>Personal workspace</small></span>
+          <span>Kandy Pulse<small>Personal workspace</small></span>
         </Link>
         <p className="nav-caption">Workspace</p>
         <nav className="main-nav" aria-label="Main navigation">
@@ -81,7 +81,7 @@ export function App() {
             <Route path="/operations/:id" element={<RunDetail />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
-          <footer className="footer"><span>Investment Desk</span><span>Local data · Read-only workspace</span></footer>
+          <footer className="footer"><span>Kandy Pulse</span><span>Local data · Read-only workspace</span></footer>
         </main>
       </div>
     </div>

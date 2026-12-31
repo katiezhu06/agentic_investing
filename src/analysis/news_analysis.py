@@ -80,7 +80,7 @@ def score_text_with_finbert(text, classifier):
     return article_score_from_probabilities(positive, negative)
 
 
-def calculate_news_score(symbol):
+def calculate_news_score(symbol, *, company_name=None):
     """
     Score a ticker's recent news from 0 to 20.
 
@@ -88,7 +88,7 @@ def calculate_news_score(symbol):
     N/A instead of filling in a neutral value.
     """
 
-    fetched = get_company_news(symbol)
+    fetched = get_company_news(symbol, company_name=company_name)
 
     if fetched["status"] != "ok":
         return {
@@ -127,7 +127,7 @@ def calculate_news_score(symbol):
     inference_failed = False
 
     for article in fetched["articles"]:
-        text = extract_target_text(article, symbol)
+        text = extract_target_text(article, symbol, company_name=company_name)
 
         if not text.strip():
             continue

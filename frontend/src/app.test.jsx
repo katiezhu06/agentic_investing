@@ -292,18 +292,44 @@ describe('Research', () => {
     expect(screen.queryByText('MOCK')).toBeNull();
   });
 
-  it('separates news from base points and exposes skip reasons', async () => {
+  it('shows the news-inclusive total alongside base points and exposes skip reasons', async () => {
     const record = { ...run, skipped: { MOCK: 'Missing EPS' },
-      scores: [{ ...run.scores[0], news: { news_score: 10 }, total_score: 51, max_score: 80 }] };
+      scores: [{ ...run.scores[0], news: { news_score: 10 }, total_score: 51, max_score: 80, partial: false }] };
     fetch.mockReturnValueOnce(response({ session_date: run.session_date, run: record }));
     open('/analysis');
-    expect(await screen.findByText('41/60')).toBeTruthy();
-    expect(screen.getByText('News 10/20')).toBeTruthy();
+    const summary = (await screen.findByText('Total 51/80')).closest('summary');
+    expect(within(summary).getByText('41/60')).toBeTruthy();
+    expect(within(summary).getByText('News 10/20')).toBeTruthy();
+    expect(within(summary).queryByText('(partial)')).toBeNull();
+    expect(screen.getByText('News scored: 1 of 1')).toBeTruthy();
     fireEvent.click(screen.getByText('Unscored (1)'));
     expect(screen.getByText('Missing EPS')).toBeTruthy();
     expect(screen.queryByText('SYN')).toBeNull();
     fireEvent.click(screen.getByText('Show all'));
     expect(screen.getByText('SYN')).toBeTruthy();
+  });
+
+  it('retains the saved denominators, including partial totals, in run details', async () => {
+    const record = { ...run, symbols: ['MISSINGMARKET', 'MISSINGNEWS', 'MISSINGBOTH', 'NEWSOFF'], scores: [
+      { ...run.scores[0], symbol: 'MISSINGMARKET', base_score: null, market: null, total_score: 32, max_score: 70, news: { news_score: 0 } },
+      { ...run.scores[0], symbol: 'MISSINGNEWS' },
+      { ...run.scores[0], symbol: 'MISSINGBOTH', base_score: null, market: null, total_score: 32, max_score: 50 },
+      { ...run.scores[0], symbol: 'NEWSOFF', news: null, partial: false },
+    ] };
+    fetch.mockReturnValueOnce(response(record));
+    open('/operations/1');
+    await screen.findByText('News scored: 1 of 3');
+    for (const [symbol, total, news, partial] of [
+      ['MISSINGMARKET', '32/70', '0/20', true],
+      ['MISSINGNEWS', '41/60', 'unavailable', true],
+      ['MISSINGBOTH', '32/50', 'unavailable', true],
+      ['NEWSOFF', '41/60', 'off', false],
+    ]) {
+      const summary = screen.getByText(symbol).closest('summary');
+      expect(within(summary).getByText(`Total ${total}`)).toBeTruthy();
+      expect(within(summary).getByText(`News ${news}`)).toBeTruthy();
+      expect(Boolean(within(summary).queryByText('(partial)'))).toBe(partial);
+    }
   });
 
   it('uses the requested market date without carrying forward a prior run', async () => {

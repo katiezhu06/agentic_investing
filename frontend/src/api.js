@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
+import { sampleResponse } from './demo.js';
 
 async function getJson(path, signal) {
+  if (import.meta.env.MODE === 'demo') {
+    return sampleResponse(path);
+  }
   const response = await fetch(path, { signal, headers: { Accept: 'application/json' } });
 
   if (!response.ok) {
@@ -34,7 +38,9 @@ export function useApi(path) {
           setResponse({
             key,
             error: error instanceof TypeError
-              ? 'The local API could not be reached. Check that the backend is running.'
+              ? (import.meta.env.MODE === 'demo'
+                ? 'Reload the page to try the example again.'
+                : 'The local API could not be reached. Check that the backend is running.')
               : error.message,
           });
         }

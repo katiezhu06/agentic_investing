@@ -222,9 +222,11 @@ Install extra packages:
 python -m pip install transformers torch
 
 Set `FINNHUB_API_KEY` in your environment or a gitignored `.env` file. The key
-is sent in the Finnhub request header, not in the URL. Malformed news rows
-and invalid model outputs are skipped; if no articles can be scored, News
-shows `N/A` without dropping the other scores.
+is sent in the Finnhub request header, not in the URL. News matching uses the
+company name already fetched for fundamentals, known aliases, and explicit
+ticker mentions such as `$HD` or `NYSE: HD`. Malformed news rows and invalid
+model outputs are skipped; if no articles can be scored, News shows `N/A`
+without dropping the other scores.
 
 Then run:
 
@@ -317,6 +319,12 @@ For overlapping task instances, choose **Do not start a new instance**. Use
 
 ### Local React dashboard (Phase 3)
 
+**Public preview:** See [the public launch plan](PUBLIC_LAUNCH_PLAN.md) for
+the fictional, mobile-friendly demo. Run `npm --prefix frontend run dev:demo`
+with dependencies installed. Only `frontend/dist-demo/` from
+`npm --prefix frontend run build:demo` is intended for static demo hosting.
+Keep the following private dashboard on loopback.
+
 From the repository root, with the Python environment active and Node.js
 installed (tested with Node 22):
 
@@ -341,8 +349,10 @@ account selected, `DRY_RUN=true`, and `LIVE_TRADING=false`.
   ranked by base points (fundamental 30 + technical 20 + market 10).
   **Buy** starts at 48/60, **Sell** applies below 24/60 and **Hold** covers
   the range in between. Missing market data yields **Insufficient data**.
-  Optional news appears separately out of 20, including for historical runs.
-  CLI totals and saved totals retain their original denominators.
+  Each stock card shows the saved total (out of 80 when both market and news
+  are available), the news score out of 20, and the base score out of 60.
+  Missing requested components leave the total marked partial. Saved run
+  details use the same display; news does not affect ranking or suggestions.
   The dashboard never sends orders.
   Choose **Unscored** to inspect skipped symbols. Reasons are saved for new
   runs, including failures where all symbols were skipped. Older runs may
