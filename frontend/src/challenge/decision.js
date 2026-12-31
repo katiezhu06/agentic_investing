@@ -1,3 +1,5 @@
+import { buyBudget } from './engine.js';
+
 // Pulse is a rules-based agent. Scores explain entries; price history drives exits.
 const windowSize = 20;
 // An average of 20 integer-cent closes can differ from the close by 0.05 cent.
@@ -82,7 +84,7 @@ function evaluate(symbol, game, stock, dates) {
     failures.push('close ' + usd(current.closeCents) + ' must exceed the 20-session average of '
       + usd(current.averageCents));
   }
-  const budget = Math.min(game.pulse.cashCents, game.snapshot.buyLimitCents);
+  const budget = buyBudget(game.snapshot, game.pulse.cashCents);
   if (budget < current.closeCents) failures.push('budget ' + usd(budget) + ' below one share at the close');
   if (failures.length) return { ...evidence, reason: score.label + ': ' + failures.join('; ') + '.' };
   return {
@@ -93,7 +95,7 @@ function evaluate(symbol, game, stock, dates) {
   };
 }
 
-// Submit the returned action to the same Step 01 engine as the visitor's choice.
+// Pass the entire ordered list to submitDecision. An empty list means wait.
 // The UI can reveal candidates and reason once the visitor locks their decision.
 export function decidePulse({ snapshot, pulse, round }, market) {
   const date = snapshot.sessionDates[round - 1];
@@ -101,26 +103,40 @@ export function decidePulse({ snapshot, pulse, round }, market) {
   const index = market.calendar.indexOf(date);
   if (market.dataVersion !== snapshot.dataVersion || index < 0
       || (round > 1 && market.calendar[index - 1] !== snapshot.sessionDates[round - 2])) {
-    return { date, action: { type: 'wait' }, reason: 'Scenario version or decision date mismatch.', candidates: [] };
+    return { date, orders: [], reason: 'Scenario version or decision date mismatch.', candidates: [] };
   }
   const dates = market.calendar.slice(Math.max(0, index - windowSize), index + 1);
   if (dates.some((day, i) => i > 0 && day <= dates[i - 1])) {
-    return { date, action: { type: 'wait' }, reason: 'Inconsistent session calendar.', candidates: [] };
+    return { date, orders: [], reason: 'Inconsistent session calendar.', candidates: [] };
   }
   const symbols = [...snapshot.tradable].sort();
   const candidates = symbols.map(symbol =>
     evaluate(symbol, { snapshot, pulse, round }, market.bySymbol[symbol], dates));
-  // Input is alphabetical. Keep the first exit or the highest-ranked buy, retaining ties.
-  const exit = candidates.find(item => item.type === 'sell');
+  // The alphabetical input supplies a stable tie-break. Selling never funds a buy today.
+  const orders = candidates.filter(item => item.type === 'sell')
+    .map(({ type, symbol }) => ({ type, symbol }));
   const buys = candidates.filter(item => item.type === 'buy').sort((a, b) => b.rank - a.rank);
-  const chosen = exit ?? buys[0];
-  if (!chosen) {
-    const reason = candidates.length === 1 ? candidates[0].reason
-      : 'No qualifying exit or affordable entry. See each stock for its failed checks.';
-    return { date, action: { type: 'wait' }, reason, candidates };
+  let remainingCents = pulse.cashCents;
+  for (const item of buys) {
+    const budget = buyBudget(snapshot, remainingCents);
+    if (budget < item.current.closeCents) {
+      item.type = 'wait';
+      item.reason += ' Earlier buys leave ' + usd(remainingCents) + ', below one share at the close.';
+      continue;
+    }
+    orders.push({ type: 'buy', symbol: item.symbol });
+    remainingCents -= budget;
+    item.reason += ' Rank ' + item.rank + '/50. Reserved ' + usd(budget) + '.';
   }
-  const { type, symbol } = chosen;
-  const priority = exit ? 'Exits come first. Exit ties use ticker order.'
-    : 'Highest eligible fundamentals + technicals: ' + chosen.rank + '/50. Ties use ticker order.';
-  return { date, action: { type, symbol }, reason: symbol + ': ' + chosen.reason + ' ' + priority, candidates };
+  let reason;
+  if (!orders.length) {
+    reason = candidates.length === 1 ? candidates[0].reason
+      : 'No qualifying exit or affordable entry. See the checks for each stock.';
+  } else if (candidates.length === 1) {
+    reason = candidates[0].symbol + ': ' + candidates[0].reason;
+  } else {
+    reason = 'Sell all qualifying exits. Rank buys by fundamentals + technicals, then ticker. '
+      + usd(remainingCents) + ' left unreserved before any sales.';
+  }
+  return { date, orders, reason, candidates };
 }

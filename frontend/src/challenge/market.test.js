@@ -9,7 +9,7 @@ const wait = { type: 'wait' };
 
 function play(game, visitor = wait) {
   const decision = decidePulse(game, market);
-  const locked = submitDecision(game, game.round, 'pulse', decision.action);
+  const locked = submitDecision(game, game.round, 'pulse', decision.orders);
   const both = submitDecision(locked, game.round, 'visitor', visitor);
   return settleRound(both, game.round, nextSession(both));
 }
@@ -50,12 +50,12 @@ describe('fictional challenge universe', () => {
     ]));
     const visitor = submitDecision(game, 1, 'visitor', { type: 'sell', symbol: 'NOVA-X' });
     const decision = decidePulse(game, market);
-    const locked = submitDecision(visitor, 1, 'pulse', decision.action);
+    const locked = submitDecision(visitor, 1, 'pulse', decision.orders);
     const result = settleRound(locked, 1, nextSession(locked));
     expect(result.visitor.equityCents).toBe(990_000);
     expect(result.pulse.equityCents).toBe(1_000_000);
     expect(decision.candidates).toHaveLength(3);
-    expect(decision.action).toEqual(wait);
+    expect(decision.orders).toEqual([]);
   });
 
   it('allows a visitor to select and buy any of the 50 symbols with virtual cash', () => {
@@ -73,16 +73,19 @@ describe('fictional challenge universe', () => {
     for (const selection of [stocks, ...stocks.map(stock => [stock])]) {
       let game = startChallenge(challengeSetup(1_000_000, selection.map(stock => choose(stock.symbol))));
       for (let i = 1; i <= 5; i++) {
-        const { candidates, action } = decidePulse(game, market);
+        const { candidates, orders } = decidePulse(game, market);
         expect(candidates).toHaveLength(selection.length);
         for (const row of candidates) {
           expect(row.score.error).toBeUndefined();
           expect(row.previous).toBeTruthy();
           expect(row.current.date).toBe(sessionDates[i - 1]);
         }
-        types.add(action.type);
+        for (const order of orders) types.add(order.type);
+        if (!orders.length) types.add('wait');
         game = play(game);
-        expect(game.pulse.ledger).toHaveLength(i);
+        const entries = game.pulse.ledger.filter(entry => entry.round === i);
+        expect(entries).toHaveLength(Math.max(1, orders.length));
+        expect(new Set(entries.map(entry => entry.symbol)).size).toBe(entries.length);
         expect(game.pulse.cashCents).toBeGreaterThanOrEqual(0);
       }
       expect(game.visitor.positions).toEqual(game.snapshot.positions);
