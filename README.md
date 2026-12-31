@@ -332,10 +332,18 @@ node frontend/src/challenge/preview.js
 node frontend/src/challenge/preview.js NOVA-X:10 ARC-X:20 LUMA-X:40 HEAL-X:0
 ```
 
-Each argument is a symbol and a whole-share quantity. Zero adds an eligible buy
-candidate. The preview uses $4,000 virtual cash and prints a decision and its
-evidence at the first simulated close. News is shown separately and does not
-rank buys. Orders in the paper engine settle at the next simulated open.
+Each argument is a ticker and a whole-share count. Zero opts a symbol into buying.
+The preview starts with $4,000 simulated cash and prints every proposed order,
+its evidence and the unreserved cash. The last default example mixes exits and
+entries. Pulse ranks buys by fundamentals plus technicals, using ticker order for
+ties. News is informational.
+
+Both participants confirm one ordered list per round. Each ticker can appear
+once. Visitors set buy priority. Each buy reserves up to 20% of starting equity
+from the cash still available at the decision close. Sales, cancelled orders and
+whole-share rounding cannot fund additional purchases until the next round.
+Orders settle at the next simulated open. A missing opening quote cancels only
+that order. An empty list means wait.
 
 ### Local React dashboard (Phase 3)
 

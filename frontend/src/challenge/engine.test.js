@@ -128,7 +128,7 @@ describe('independent execution and valuation', () => {
   it('rounds budgets and shares down, keeping the remaining cents in cash', () => {
     const game = startChallenge({ ...setup(), cashCents: 400_004 });
     const locked = lock(game, { type: 'buy', symbol: 'NOVA-X' });
-    expect(locked.visitor.pending.budgetCents).toBe(200_000);
+    expect(locked.visitor.pending.orders[0].budgetCents).toBe(200_000);
     const result = settleRound(locked, 1, { ...next, openCents: { 'NOVA-X': 20_100 } });
     expect(result.visitor.positions['NOVA-X']).toBe(19);
     expect(result.visitor.cashCents).toBe(219_104);
@@ -137,7 +137,7 @@ describe('independent execution and valuation', () => {
   it('caps a buy at cash and records a price gap without spending money', () => {
     const game = startChallenge({ ...setup(), cashCents: 10_000 });
     const locked = lock(game, { type: 'buy', symbol: 'ARC-X' });
-    expect(locked.visitor.pending.budgetCents).toBe(10_000);
+    expect(locked.visitor.pending.orders[0].budgetCents).toBe(10_000);
     const result = settleRound(locked, 1, { ...next, openCents: { 'ARC-X': 10_001 } });
     expect(result.visitor.ledger[0]).toMatchObject({ status: 'rejected', reason: 'Budget below one share' });
     expect(result.visitor.positions).toEqual(game.snapshot.positions);
@@ -159,7 +159,7 @@ describe('independent execution and valuation', () => {
     expect(() => settleRound(selling, 1, { ...next, closeCents: missingClose })).toThrow(/price/);
     expect(selling.visitor.ledger).toEqual([]);
     expect(selling.visitor.positions['NOVA-X']).toBe(10);
-    expect(selling.pulse.pending.type).toBe('wait');
+    expect(selling.pulse.pending.orders).toEqual([]);
   });
 
   it('rejects unowned sales, duplicate actions and stale settlements across rounds', () => {
@@ -184,7 +184,7 @@ describe('independent execution and valuation', () => {
     const dayTwo = settleRound(lock(game, sell), 1, next);
     const decision = { type: 'buy', symbol: 'NOVA-X' };
     const locked = submitDecision(dayTwo, 2, 'visitor', decision);
-    expect(locked.visitor.pending.budgetCents).toBe(200_000);
+    expect(locked.visitor.pending.orders[0].budgetCents).toBe(200_000);
     expect(locked.pulse.pending).toBeNull();
     expect(resetChallenge(locked.snapshot)).toEqual(game);
   });

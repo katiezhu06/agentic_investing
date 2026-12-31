@@ -88,29 +88,52 @@ function checkRound(game, round) {
   }
 }
 
-// Callers keep the round ID shown on the decision screen, even on a retry.
-export function submitDecision(game, round, player, action) {
-  checkRound(game, round);
+export function buyBudget(snapshot, remainingCents) {
+  return Math.min(remainingCents, snapshot.buyLimitCents);
+}
+
+// Reserve budgets in the order chosen at the close. No opening quotes or
+// estimated sale proceeds are available when a participant locks the plan.
+export function previewOrders(game, player, actions) {
   if (!players.includes(player)) throw new Error('Unknown participant');
   const account = game[player];
+  let remainingCents = account.cashCents;
+  const seen = new Set();
+  const orders = [];
+  // A single Step 01 action remains valid. An empty list means wait.
+  const choices = Array.isArray(actions) ? actions : [actions];
+  for (const action of choices) {
+    const type = action?.type;
+    if (type === 'wait' && choices.length === 1) continue;
+    if (type !== 'buy' && type !== 'sell') throw new Error('Expected buy or sell, or wait alone');
+    const symbol = ticker(action.symbol);
+    if (seen.has(symbol)) throw new Error('Duplicate decision for ' + symbol);
+    seen.add(symbol);
+    if (!game.snapshot.tradable.includes(symbol)) throw new Error('Stock outside challenge');
+    if (type === 'sell' && !account.positions[symbol]) throw new Error('No shares to sell');
+    const budgetCents = type === 'buy' ? buyBudget(game.snapshot, remainingCents) : 0;
+    remainingCents -= budgetCents;
+    orders.push({ type, symbol, budgetCents });
+  }
+  return { orders, remainingCents };
+}
+
+export function submitDecision(game, round, player, actions) {
+  checkRound(game, round);
+  const plan = previewOrders(game, player, actions);
+  const account = game[player];
   if (account.pending) throw new Error('Decision already locked');
-  const { type } = action;
-  if (!['buy', 'sell', 'wait'].includes(type)) throw new Error('Unknown action');
-  const symbol = type === 'wait' ? null : ticker(action.symbol);
-  if (symbol && !game.snapshot.tradable.includes(symbol)) throw new Error('Stock outside challenge');
-  if (type === 'sell' && !account.positions[symbol]) throw new Error('No shares to sell');
-  const budgetCents = type === 'buy' ? Math.min(account.cashCents, game.snapshot.buyLimitCents) : 0;
-  if (type === 'buy' && !budgetCents) throw new Error('Insufficient cash or buy budget');
-  const pending = { round, type, symbol, budgetCents };
+  if (plan.orders.some(order => order.type === 'buy' && !order.budgetCents)) {
+    throw new Error('Insufficient cash or buy budget');
+  }
+  const pending = { round, ...plan };
   return { ...game, [player]: { ...account, pending } };
 }
 
-function executeOrder(order, account, opens) {
+function executeOrder(order, positions, opens) {
   const { type, symbol, budgetCents } = order;
-  const positions = { ...account.positions };
-  let cashCents = account.cashCents;
   const unfilled = (status, reason = null) => ({
-    positions, cashCents, status, reason, shares: 0, fillCents: null,
+    status, reason, shares: 0, fillCents: null,
   });
   if (type === 'wait') return unfilled('waited');
   const open = opens?.[symbol];
@@ -120,27 +143,36 @@ function executeOrder(order, account, opens) {
   const shares = type === 'buy' ? Math.floor(budgetCents / open) : positions[symbol];
   if (!shares) return unfilled('rejected', 'Budget below one share');
   if (type === 'buy') {
-    cashCents -= shares * open;
     positions[symbol] = (positions[symbol] ?? 0) + shares;
   } else {
-    cashCents = integer(cashCents + shares * open, 'sale proceeds');
     delete positions[symbol];
   }
-  return { positions, cashCents, status: 'filled', reason: null, shares, fillCents: open };
+  return { status: 'filled', reason: null, shares, fillCents: open };
 }
 
 function settleAccount(account, snapshot, session) {
-  const { round } = account.pending;
-  const { positions, cashCents, ...execution } = executeOrder(account.pending, account, session.openCents);
+  const { round, orders } = account.pending;
+  const positions = { ...account.positions };
+  let cashCents = account.cashCents;
+  const plan = orders.length ? orders : [{ type: 'wait', symbol: null, budgetCents: 0 }];
+  const fills = plan.map(order => {
+    const execution = executeOrder(order, positions, session.openCents);
+    if (execution.status === 'filled') {
+      const proceeds = integer(execution.shares * execution.fillCents, 'trade value');
+      cashCents = integer(cashCents + (order.type === 'buy' ? -proceeds : proceeds), 'cash');
+    }
+    return { ...order, ...execution, round, cashCents };
+  });
   const value = valueAccount(cashCents, positions, session.closeCents, snapshot.equityCents);
-  const entry = {
-    ...account.pending, ...execution, decisionDate: snapshot.sessionDates[round - 1],
-    sessionDate: session.date, cashCents, equityCents: value.equityCents,
-  };
-  return { cashCents, positions, ...value, pending: null, ledger: [...account.ledger, entry] };
+  // Every execution records its running cash balance and the same round-end equity.
+  const entries = fills.map(fill => ({
+    ...fill, decisionDate: snapshot.sessionDates[round - 1], sessionDate: session.date,
+    equityCents: value.equityCents,
+  }));
+  return { cashCents, positions, ...value, pending: null, ledger: [...account.ledger, ...entries] };
 }
 
-// Return both updated accounts together. A failed valuation leaves both orders pending.
+// A failed valuation leaves both batches pending so the same round can be retried.
 export function settleRound(game, round, session) {
   checkRound(game, round);
   const { snapshot, visitor, pulse } = game;

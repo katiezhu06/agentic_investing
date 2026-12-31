@@ -5,7 +5,6 @@ import { decidePulse } from './decision.js';
 const calendar = Array.from({ length: 22 }, (_, i) => '2026-10-' + String(i + 1).padStart(2, '0'));
 const date = calendar[20];
 const dataVersion = 'test';
-const wait = { type: 'wait' };
 
 // Only the final two observations vary. Older closes default to $100.
 function fixture(stocks, cashCents = 100_000) {
@@ -41,7 +40,7 @@ function decide(stock) {
 describe('Pulse entry checks', () => {
   it('accepts all three cutoffs exactly, including a held stock, with missing news', () => {
     const result = decide({ shares: 1 });
-    expect(result.action).toEqual({ type: 'buy', symbol: 'A-X' });
+    expect(result.orders).toEqual([{ type: 'buy', symbol: 'A-X' }]);
     expect(result.candidates[0].score).toMatchObject({ label: '42/60 (news unavailable)', news: null });
     expect(result.reason).toContain('$105.00 exceeds the 20-session average of $100.25');
     expect(decide({ news: 0 }).candidates[0].score.label).toBe('42/80');
@@ -54,13 +53,13 @@ describe('Pulse entry checks', () => {
     [{ close: 10000 }, 'must exceed'],
   ])('waits when a single check fails: %j', (stock, reason) => {
     const result = decide(stock);
-    expect(result.action).toEqual(wait);
+    expect(result.orders).toEqual([]);
     expect(result.reason).toContain(reason);
   });
 
   it('explains a 68/80 wait with the actual price and average', () => {
     const result = decide({ fundamental: 26, technical: 16, news: 19, close: 9500 });
-    expect(result.action).toEqual(wait);
+    expect(result.orders).toEqual([]);
     expect(result.reason).toBe('68/80: close $95.00 must exceed the 20-session average of $99.75.');
   });
 
@@ -73,8 +72,10 @@ describe('Pulse entry checks', () => {
       { symbol: 'D-X', fundamental: 30, technical: 20, buyCandidate: false },
     ]);
     const result = decidePulse(game, data);
-    expect(result.action).toEqual({ type: 'buy', symbol: 'B-X' });
-    expect(result.reason).toContain('38/50');
+    expect(result.orders).toEqual([
+      { type: 'buy', symbol: 'B-X' }, { type: 'buy', symbol: 'Z-X' }, { type: 'buy', symbol: 'A-X' },
+    ]);
+    expect(result.candidates.find(row => row.symbol === 'B-X').reason).toContain('38/50');
     expect(result.candidates.map(row => row.symbol)).toEqual(['A-X', 'B-X', 'C-X', 'Z-X']);
     expect(result.candidates.every(row => row.reason)).toBe(true);
   });
@@ -83,19 +84,61 @@ describe('Pulse entry checks', () => {
     for (const cash of [0, 10499]) {
       const { game, data } = fixture([{ shares: 10 }], cash);
       const result = decidePulse(game, data);
-      expect(result.action).toEqual(wait);
+      expect(result.orders).toEqual([]);
       expect(result.reason).toContain('budget');
     }
+  });
+});
+
+describe('Pulse portfolio orders', () => {
+  it('submits three exits and uses only pre-sale cash for the highest-ranked buy', () => {
+    const falling = { shares: 10, previous: 9800, close: 9600 };
+    const { game, data } = fixture([
+      { symbol: 'E-X', ...falling }, { symbol: 'D-X', ...falling }, { symbol: 'C-X', ...falling },
+      { symbol: 'A-X', fundamental: 22, news: 20 }, { symbol: 'B-X', fundamental: 26 },
+    ], 10500);
+    const decision = decidePulse(game, data);
+    expect(decision.orders).toEqual([
+      { type: 'sell', symbol: 'C-X' }, { type: 'sell', symbol: 'D-X' },
+      { type: 'sell', symbol: 'E-X' }, { type: 'buy', symbol: 'B-X' },
+    ]);
+    expect(decision.candidates[0]).toMatchObject({ type: 'wait', reason: expect.stringContaining('Earlier buys') });
+    const locked = submitDecision(game, 1, 'pulse', decision.orders);
+    expect(locked.pulse.pending.remainingCents).toBe(0);
+    expect(locked.pulse.pending.orders.at(-1).budgetCents).toBe(10500);
+  });
+
+  it('skips unaffordable entries and can still fund a cheaper candidate with the remaining budget', () => {
+    const { game, data } = fixture([
+      { symbol: 'D-X', shares: 7, technical: 10 },
+      { symbol: 'A-X', fundamental: 26 }, { symbol: 'B-X', fundamental: 25 },
+      { symbol: 'C-X', fundamental: 23, close: 10100 },
+    ], 31125);
+    // Starting equity $1,046.25: $209.25 for A, $102 left for C but not B.
+    const result = decidePulse(game, data);
+    expect(result.orders.map(order => order.symbol)).toEqual(['A-X', 'C-X']);
+    expect(result.candidates[1].reason).toContain('$102.00');
+    expect(result.candidates[2].reason).toContain('$102.00');
+  });
+
+  it('sells every qualifying held symbol even with no cash', () => {
+    const down = { shares: 5, previous: 9800, close: 9600 };
+    const { game, data } = fixture([
+      { symbol: 'C-X', ...down }, { symbol: 'B-X', ...down }, { symbol: 'A-X' },
+    ], 0);
+    expect(decidePulse(game, data).orders).toEqual([
+      { type: 'sell', symbol: 'B-X' }, { type: 'sell', symbol: 'C-X' },
+    ]);
   });
 });
 
 describe('Pulse exits', () => {
   it('uses each close’s own average, including the oldest close only in the previous window', () => {
     const { game, data } = fixture([{ shares: 3, previous: 10100, close: 9800 }], 0);
-    expect(decidePulse(game, data).action).toEqual(wait);
+    expect(decidePulse(game, data).orders).toEqual([]);
     data.bySymbol['A-X'].bars[calendar[0]].closeCents = 14000;
     const result = decidePulse(game, data);
-    expect(result.action).toEqual({ type: 'sell', symbol: 'A-X' });
+    expect(result.orders).toEqual([{ type: 'sell', symbol: 'A-X' }]);
     expect(result.candidates[0].previous.averageCents).toBe(10205);
     expect(result.candidates[0].current.averageCents).toBe(9995);
     expect(result.reason).toContain('$101.00 < $102.05, $98.00 < $99.95');
@@ -103,8 +146,8 @@ describe('Pulse exits', () => {
 
   it('requires two strict declines below the averages and a current position', () => {
     expect(decide({ shares: 1, close: 9900 }).reason).toContain('Only one close');
-    expect(decide({ previous: 9900, close: 9800 }).action).toEqual(wait);
-    expect(decide({ shares: 1, previous: 9900, close: 10000 }).action.type).toBe('buy');
+    expect(decide({ previous: 9900, close: 9800 }).orders).toEqual([]);
+    expect(decide({ shares: 1, previous: 9900, close: 10000 }).orders[0].type).toBe('buy');
   });
 
   it('breaks the exit sequence if a close is missing or invalid', () => {
@@ -113,18 +156,20 @@ describe('Pulse exits', () => {
     delete bars[calendar[0]];
     expect(decidePulse(game, data).reason).toContain('Exit unconfirmed');
     delete bars[calendar[19]];
-    expect(decidePulse(game, data).action).toEqual(wait);
+    expect(decidePulse(game, data).orders).toEqual([]);
     bars[calendar[19]] = { closeCents: -1 };
     expect(decidePulse(game, data).reason).toContain('invalid close');
   });
 
-  it('prioritizes exits, even without news or entry scores, then uses ticker order', () => {
+  it('takes all exits before affordable entries, even without news or entry scores', () => {
     const down = { shares: 2, close: 9600, previous: 9800 };
     const { game, data } = fixture([
       { symbol: 'Z-X', ...down }, { symbol: 'A-X', fundamental: 30 }, { symbol: 'B-X', ...down },
     ]);
     delete data.bySymbol['B-X'].bars[date].score;
-    expect(decidePulse(game, data).action).toEqual({ type: 'sell', symbol: 'B-X' });
+    expect(decidePulse(game, data).orders).toEqual([
+      { type: 'sell', symbol: 'B-X' }, { type: 'sell', symbol: 'Z-X' }, { type: 'buy', symbol: 'A-X' },
+    ]);
   });
 });
 
@@ -144,7 +189,7 @@ describe('decision-time evidence', () => {
     edit(data.bySymbol['A-X'].bars[date].score);
     const result = decidePulse(game, data);
     expect(result.candidates[0].reason).toMatch(reason);
-    expect(result.action.symbol).toBe('B-X');
+    expect(result.orders[0].symbol).toBe('B-X');
   });
 
   it('rejects mismatched starting quotes, calendars and versions', () => {
@@ -152,9 +197,9 @@ describe('decision-time evidence', () => {
     data.bySymbol['A-X'].bars[date].closeCents++;
     expect(decidePulse(game, data).reason).toContain('starting');
     data.calendar[19] = date;
-    expect(decidePulse(game, data).action).toEqual(wait);
+    expect(decidePulse(game, data).orders).toEqual([]);
     expect(decidePulse(game, { ...data, dataVersion: 'old' }).reason).toContain('version');
-    expect(decidePulse(game, { ...data, calendar: [] }).action).toEqual(wait);
+    expect(decidePulse(game, { ...data, calendar: [] }).orders).toEqual([]);
   });
 
   it('does not inspect the next open, future closes, or a visitor order', () => {
