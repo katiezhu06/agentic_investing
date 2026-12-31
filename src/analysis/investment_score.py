@@ -63,7 +63,8 @@ def calculate_investment_score(symbol, market=None, include_news=False):
     if include_news:
         from src.analysis.news_analysis import calculate_news_score
 
-        news = calculate_news_score(symbol)
+        # Reuse the company name from the fundamentals request for news matching.
+        news = calculate_news_score(symbol, company_name=stock_data.get("company"))
         news_available = bool(news and news.get("available") and news.get("news_score") is not None)
 
     total_score = (

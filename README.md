@@ -222,9 +222,11 @@ Install extra packages:
 python -m pip install transformers torch
 
 Set `FINNHUB_API_KEY` in your environment or a gitignored `.env` file. The key
-is sent in the Finnhub request header, not in the URL. Malformed news rows
-and invalid model outputs are skipped; if no articles can be scored, News
-shows `N/A` without dropping the other scores.
+is sent in the Finnhub request header, not in the URL. News matching uses the
+company name already fetched for fundamentals, known aliases, and explicit
+ticker mentions such as `$HD` or `NYSE: HD`. Malformed news rows and invalid
+model outputs are skipped; if no articles can be scored, News shows `N/A`
+without dropping the other scores.
 
 Then run:
 

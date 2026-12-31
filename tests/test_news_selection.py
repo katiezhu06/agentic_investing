@@ -22,6 +22,19 @@ class AliasMatchingTests(unittest.TestCase):
         self.assertTrue(mentions_company("Apple unveils a new Mac today.", "AAPL"))
         self.assertTrue(mentions_company("AAPL reported earnings.", "AAPL"))
 
+    def test_explicit_ticker_works_without_a_company_name(self):
+        self.assertTrue(mentions_company("Results look strong for $ON.", "ON"))
+        self.assertTrue(mentions_company("Shares of a chipmaker (ON) gained.", "ON"))
+        self.assertTrue(mentions_company("NASDAQ: ON reported earnings.", "ON"))
+        self.assertFalse(mentions_company("The market rallied ON the report.", "ON"))
+        self.assertFalse(mentions_company("Results look strong for $ONE.", "ON"))
+        self.assertFalse(mentions_company("Results look strong for $BRK.B.", "BRK"))
+
+    def test_provider_name_matches_without_legal_suffix_but_not_inside_another_word(self):
+        name = "The Home Depot, Inc."
+        self.assertTrue(mentions_company("Home Depot raised its outlook.", "HD", company_name=name))
+        self.assertFalse(mentions_company("Home Depots raised its outlook.", "HD", company_name=name))
+
 
 class DedupAndMultiCompanyTests(unittest.TestCase):
 

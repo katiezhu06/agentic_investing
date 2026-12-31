@@ -20,6 +20,32 @@ class WatchlistNewsIntegrationTests(unittest.TestCase):
             return_value=BENCHMARK_SESSION,
         ))
 
+    def test_company_outside_builtin_aliases_gets_a_target_specific_news_score(self):
+        response = Mock(status_code=200)
+        response.json.return_value = [{
+            "headline": "Home Depot and Apple reported earnings",
+            "summary": "Home Depot raised its outlook. Apple lowered its guidance.",
+        }]
+        classifier = Mock(return_value=fake_classifier_result(0.8, 0.1))
+        with (
+            patch.dict("os.environ", {"FINNHUB_API_KEY": "test-key"}),
+            patch("src.data.news_data._http_get", return_value=response) as fetch,
+            patch("src.analysis.news_analysis.get_finbert_classifier", return_value=classifier),
+            patch("src.analysis.investment_score.get_stock_info",
+                  return_value={**FAKE_STOCK_INFO, "company": "The Home Depot, Inc."}) as get_info,
+            patch("src.analysis.investment_score.get_price_history", return_value=make_history(25)),
+            patch("src.analysis.market_analysis.get_price_history", return_value=make_history(25)),
+            patch("sys.stdout", new_callable=StringIO),
+        ):
+            [result] = run_watchlist(["HD"], include_news=True)
+
+        get_info.assert_called_once_with("HD")
+        self.assertEqual(fetch.call_args.args[1]["symbol"], "HD")
+        classifier.assert_called_once_with("Home Depot raised its outlook.", truncation=True, max_length=512)
+        self.assertEqual(result["news"]["news_score"], 17)
+        self.assertEqual(result["news"]["articles_analyzed"], 1)
+        self.assertEqual(result["max_score"], 80)
+
     def test_bad_finnhub_feed_keeps_core_scores_and_later_tickers(self):
         feeds = [
             [{"headline": "Apple beat estimates"}],

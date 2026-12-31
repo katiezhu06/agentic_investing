@@ -80,6 +80,33 @@ _ALIAS_PATTERNS = {
 
 _OTHER_PATTERNS = [_alias_pattern(alias) for alias in OTHER_COMPANY_ALIASES]
 
+# Headlines often omit the legal ending from the provider's company name.
+_LEGAL_SUFFIX = re.compile(
+    r"(?:[\s,]+(?:incorporated|inc|corporation|corp|company|co|limited|ltd|plc|llc|l\.?p|n\.?v|s\.?a)\.?)+$",
+    re.IGNORECASE,
+)
+
+
+def _target_patterns(symbol, company_name=None):
+    symbol = symbol.upper()
+    patterns = list(_ALIAS_PATTERNS.get(symbol, []))
+    if isinstance(company_name, str) and company_name.strip():
+        name = " ".join(company_name.split())
+        shortened = _LEGAL_SUFFIX.sub("", name).rstrip(" ,")
+        shortened = re.sub(r"^the\s+", "", shortened, flags=re.IGNORECASE)
+        patterns.append(_alias_pattern(name))
+        if shortened != name and sum(char.isalnum() for char in shortened) >= 3:
+            patterns.append(_alias_pattern(shortened))
+
+    # A bare ticker like "ON" or "IT" is ambiguous; accept explicit ticker notation.
+    if re.fullmatch(r"[A-Z][A-Z0-9]*(?:[.-][A-Z0-9]+)?", symbol):
+        ticker = re.escape(symbol)
+        patterns.append(re.compile(
+            rf"(?<!\w)\${ticker}(?!\w|[.-]\w)|\(\s*{ticker}\s*\)|"
+            rf"\b(?:NASDAQ|NYSE|AMEX|NYSEARCA)\s*:\s*{ticker}(?!\w|[.-]\w)"
+        ))
+    return patterns
+
 
 def mentions_aliases(text, patterns):
     if not text:
@@ -88,10 +115,10 @@ def mentions_aliases(text, patterns):
     return any(pattern.search(text) for pattern in patterns)
 
 
-def mentions_company(text, symbol):
-    """True when text mentions the ticker with word-boundary aliases."""
+def mentions_company(text, symbol, *, company_name=None):
+    """True when text contains a company name, known alias, or explicit ticker."""
 
-    return mentions_aliases(text, _ALIAS_PATTERNS.get(symbol.upper(), []))
+    return mentions_aliases(text, _target_patterns(symbol, company_name))
 
 
 def other_company_patterns(symbol):
@@ -113,7 +140,7 @@ def split_sentences(text):
     return [part.strip() for part in parts if part.strip()]
 
 
-def extract_target_sentences(article, symbol):
+def extract_target_sentences(article, symbol, *, company_name=None):
     """
     Keep sentences clearly about the target company.
 
@@ -130,7 +157,7 @@ def extract_target_sentences(article, symbol):
 
     pieces.extend(split_sentences(summary))
 
-    target_patterns = _ALIAS_PATTERNS.get(symbol.upper(), [])
+    target_patterns = _target_patterns(symbol, company_name)
     other_patterns = other_company_patterns(symbol)
     kept = []
 
@@ -144,8 +171,8 @@ def extract_target_sentences(article, symbol):
     return kept
 
 
-def extract_target_text(article, symbol):
-    return " ".join(extract_target_sentences(article, symbol))
+def extract_target_text(article, symbol, *, company_name=None):
+    return " ".join(extract_target_sentences(article, symbol, company_name=company_name))
 
 
 def normalize_headline(headline):
@@ -191,23 +218,17 @@ def _normalize_article(article):
     return {**article, "summary": summary or "", "datetime": timestamp}
 
 
-def _select_eligible_articles(articles, symbol, max_articles=MAX_ARTICLES):
+def _select_eligible_articles(articles, symbol, max_articles=MAX_ARTICLES, *, company_name=None):
     eligible = []
     seen_headlines = set()
 
     for article in articles:
         headline = article.get("headline") or ""
-        summary = article.get("summary") or ""
 
         if not headline.strip():
             continue
 
-        combined = f"{headline} {summary}"
-
-        if not mentions_company(combined, symbol):
-            continue
-
-        if not extract_target_sentences(article, symbol):
+        if not extract_target_sentences(article, symbol, company_name=company_name):
             continue
 
         normalized = normalize_headline(headline)
@@ -219,7 +240,7 @@ def _select_eligible_articles(articles, symbol, max_articles=MAX_ARTICLES):
         eligible.append(
             {
                 "headline": headline,
-                "summary": summary,
+                "summary": article.get("summary") or "",
                 "source": article.get("source"),
                 "datetime": article.get("datetime") or 0,
                 "url": article.get("url"),
@@ -239,7 +260,7 @@ def _http_get(url, params, api_key):
     )
 
 
-def get_company_news(symbol, days=7, max_articles=MAX_ARTICLES):
+def get_company_news(symbol, days=7, max_articles=MAX_ARTICLES, *, company_name=None):
     """
     Fetch and filter recent Finnhub company news.
 
@@ -313,6 +334,6 @@ def get_company_news(symbol, days=7, max_articles=MAX_ARTICLES):
 
     return {
         "status": "ok",
-        "articles": _select_eligible_articles(valid_articles, symbol, max_articles),
+        "articles": _select_eligible_articles(valid_articles, symbol, max_articles, company_name=company_name),
         "reason": None,
     }
