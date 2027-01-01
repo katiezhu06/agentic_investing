@@ -14,6 +14,8 @@
 .challenge-card h3 { font-size: 1.05rem; }
 .challenge-heading, .challenge-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .challenge-heading { justify-content: space-between; }
+.challenge-fields-group { min-width: 0; border: 0; padding: 0; margin: 0; }
+.challenge-fields-group > .challenge-step { margin-top: 16px; }
 .challenge-fields { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .challenge label { display: grid; gap: 4px; min-width: 0; font-size: .88rem; font-weight: 600; }
 .challenge-fields label { flex: 1 1 145px; }

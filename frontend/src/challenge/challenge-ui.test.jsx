@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../app.jsx';
 import PublicDesk from '../PublicDesk.jsx';
+import { progressKey, writeProgress } from './progress.js';
 
 const button = name => screen.getByRole('button', { name, exact: true });
 const click = name => fireEvent.click(button(name));
@@ -12,7 +13,19 @@ function open(path = '/challenge', Root = PublicDesk) {
   render(<MemoryRouter initialEntries={[path]}><Root /></MemoryRouter>);
 }
 
+function reload() {
+  cleanup();
+  open();
+}
+
+function chooseSavedSample() {
+  click('Try a sample');
+  fireEvent.click(screen.getByRole('checkbox', { name: /Save progress in this browser/ }));
+  click('Start');
+}
+
 beforeEach(() => {
+  localStorage.clear();
   vi.stubGlobal('fetch', vi.fn(() => { throw Error('Unexpected request'); }));
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
 });
@@ -124,12 +137,145 @@ describe('public Pulse Challenge', () => {
     expect(within(screen.getByRole('region', { name: 'You account' })).getByText('$9,900.00')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'Pulse account' })).getByText('$10,000.00')).toBeTruthy();
     click('Reset round');
+    click('Confirm reset');
     expect(screen.getByLabelText('Action for NOVA-X').value).toBe('wait');
     expect(screen.getByText('10 shares · closing price $200.00')).toBeTruthy();
     click('Edit Portfolio');
     expect(screen.getByLabelText('Shares: NOVA-X').value).toBe('10');
     expect(screen.getByLabelText('Available cash (USD)').value).toBe('4000.00');
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('does not save by default and starts fresh on refresh', () => {
+    open();
+    expect(screen.getByRole('checkbox', { name: /Save progress in this browser/ }).checked).toBe(false);
+    click('Try a sample');
+    click('Start');
+    click('Confirm & Reveal');
+    click('Next Day');
+    expect(localStorage.getItem(progressKey)).toBeNull();
+    reload();
+    expect(screen.getByRole('heading', { name: 'Build My Portfolio' })).toBeTruthy();
+  });
+
+  it('resumes an opted-in round before confirmation, after reveal, and after the fill', async () => {
+    open();
+    chooseSavedSample();
+    await screen.findByRole('heading', { name: 'Plan your first round' });
+    field('Action for NOVA-X', 'sell');
+    reload();
+    expect(screen.getByLabelText('Action for NOVA-X').value).toBe('wait');
+    expect(screen.getByText('10 shares · closing price $200.00')).toBeTruthy();
+    expect(screen.getByText('Unreserved cash:').textContent).toBe('Unreserved cash: $4,000.00');
+    field('Action for NOVA-X', 'sell');
+    const confirm = button('Confirm & Reveal');
+    act(() => { confirm.click(); confirm.click(); });
+    await screen.findByRole('heading', { name: 'Both plans are locked' });
+    const locked = localStorage.getItem(progressKey);
+    reload();
+    expect(screen.getByText('Sell all NOVA-X shares')).toBeTruthy();
+    expect(screen.queryByText('$210.00', { exact: false })).toBeNull();
+    expect(localStorage.getItem(progressKey)).toBe(locked);
+    const next = button('Next Day');
+    act(() => { next.click(); next.click(); });
+    await screen.findByRole('heading', { name: 'Pulse ahead by $100.00' });
+    const settled = localStorage.getItem(progressKey);
+    reload();
+    expect(screen.getByRole('heading', { name: 'Pulse ahead by $100.00' })).toBeTruthy();
+    expect(screen.getAllByText('Sold 10 NOVA-X at $200.00')).toHaveLength(1);
+    expect(within(screen.getByRole('region', { name: 'You account' })).getByText('$9,900.00')).toBeTruthy();
+    expect(localStorage.getItem(progressKey)).toBe(settled);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('cancels reset without changing storage, then clears only the challenge when confirmed', async () => {
+    localStorage.setItem('portfolio.symbolSort', 'value');
+    localStorage.setItem('unrelated-site-preference', 'keep');
+    open();
+    chooseSavedSample();
+    await screen.findByRole('heading', { name: 'Plan your first round' });
+    const saved = localStorage.getItem(progressKey);
+    click('Reset round');
+    click('Cancel');
+    expect(localStorage.getItem(progressKey)).toBe(saved);
+    click('Reset round');
+    click('Confirm reset');
+    await screen.findByRole('button', { name: 'Reset round' });
+    expect(localStorage.getItem(progressKey)).toBeNull();
+    expect(localStorage.getItem('portfolio.symbolSort')).toBe('value');
+    expect(localStorage.getItem('unrelated-site-preference')).toBe('keep');
+    reload();
+    expect(screen.getByRole('heading', { name: 'Build My Portfolio' })).toBeTruthy();
+    expect(screen.queryByLabelText('Shares: NOVA-X')).toBeNull();
+  });
+
+  it('recovers from a corrupt save only after explicitly clearing it', async () => {
+    localStorage.setItem(progressKey, '{broken JSON');
+    open();
+    expect(screen.getByRole('alert').textContent).toContain('damaged or incompatible');
+    expect(screen.getByRole('checkbox', { name: /Save progress in this browser/ }).disabled).toBe(true);
+    expect(localStorage.getItem(progressKey)).toBe('{broken JSON');
+    click('Clear unusable save');
+    await screen.findByRole('heading', { name: 'Build My Portfolio' });
+    expect(localStorage.getItem(progressKey)).toBeNull();
+    chooseSavedSample();
+    await screen.findByRole('heading', { name: 'Plan your first round' });
+    expect(localStorage.getItem(progressKey)).not.toBeNull();
+  });
+
+  it('continues in memory when storage is blocked on load', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    open();
+    expect(screen.getByRole('alert').textContent).toContain('New progress will disappear on refresh');
+    click('Try a sample');
+    click('Start');
+    click('Confirm & Reveal');
+    click('Next Day');
+    expect(screen.getByRole('heading', { name: 'Both accounts finished with the same equity' })).toBeTruthy();
+  });
+
+  it('continues the current round when a full store refuses a write', async () => {
+    open();
+    chooseSavedSample();
+    await screen.findByRole('heading', { name: 'Plan your first round' });
+    const previous = localStorage.getItem(progressKey);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    field('Action for NOVA-X', 'sell');
+    click('Confirm & Reveal');
+    await screen.findByRole('heading', { name: 'Both plans are locked' });
+    expect(screen.getByRole('alert').textContent).toContain('Browser storage is blocked or full');
+    expect(localStorage.getItem(progressKey)).toBe(previous);
+    click('Next Day');
+    expect(screen.getByRole('heading', { name: 'Pulse ahead by $100.00' })).toBeTruthy();
+    click('Reset round');
+    click('Confirm reset');
+    await screen.findByRole('heading', { name: 'Plan your first round' });
+    expect(localStorage.getItem(progressKey)).toBeNull();
+  });
+
+  it('does not overwrite a newer save when a stale tab confirms', async () => {
+    open();
+    chooseSavedSample();
+    await screen.findByRole('heading', { name: 'Plan your first round' });
+    const old = localStorage.getItem(progressKey);
+    const newer = JSON.stringify({ ...JSON.parse(old), id: 'another-tab' });
+    expect(await writeProgress(old, newer)).toEqual({ status: 'ready', raw: newer });
+    click('Confirm & Reveal');
+    await screen.findByRole('heading', { name: 'Both plans are locked' });
+    expect(screen.getByRole('alert').textContent).toContain('Another tab changed the saved challenge');
+    expect(localStorage.getItem(progressKey)).toBe(newer);
+  });
+
+  it('does not clear another tab’s newer save when confirming a stale reset', async () => {
+    open();
+    chooseSavedSample();
+    await screen.findByRole('heading', { name: 'Plan your first round' });
+    click('Reset round');
+    const newer = JSON.stringify({ ...JSON.parse(localStorage.getItem(progressKey)), id: 'another-tab' });
+    localStorage.setItem(progressKey, newer);
+    click('Confirm reset');
+    await screen.findByText(/Another tab changed the saved challenge/);
+    expect(localStorage.getItem(progressKey)).toBe(newer);
   });
 
   it('does not expose the challenge on the private dashboard', () => {
