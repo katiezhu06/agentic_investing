@@ -126,7 +126,8 @@ export function submitDecision(game, round, player, actions) {
   if (plan.orders.some(order => order.type === 'buy' && !order.budgetCents)) {
     throw new Error('Insufficient cash or buy budget');
   }
-  const pending = { round, ...plan };
+  // The revealed plan is also the settlement input. Keep it read-only.
+  const pending = Object.freeze({ round, ...plan, orders: Object.freeze(plan.orders.map(Object.freeze)) });
   return { ...game, [player]: { ...account, pending } };
 }
 

@@ -83,6 +83,14 @@ describe('one ordered plan per participant and round', () => {
     expect(() => settleRound(result, 1, session)).toThrow(/settled/);
   });
 
+  it('keeps the locked settlement input read-only when revealing the plan', () => {
+    const locked = lock(start(), [buy('D')]);
+    expect(() => { locked.visitor.pending.orders[0].budgetCents = 1; }).toThrow(TypeError);
+    expect(() => { locked.visitor.pending.orders.push(sell('A')); }).toThrow(TypeError);
+    expect(() => { locked.visitor.pending.orders = []; }).toThrow(TypeError);
+    expect(settleRound(locked, 1, session).visitor.positions.D).toBe(20);
+  });
+
   it('keeps the second budget fixed when an opening quote is missing or gaps above the first budget', () => {
     const locked = lock(start(), [buy('D'), buy('E')], [sell('A'), sell('B')]);
     const result = settleRound(locked, 1, {

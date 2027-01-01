@@ -9,6 +9,7 @@ import { Today } from './research.jsx';
 import { money, sessionDate } from './format.js';
 import { overview, sampleDate, samples } from './demo.js';
 import { ContactBox, supportEmail } from './ContactBox.jsx';
+import Challenge from './challenge/Challenge.jsx';
 import './public-desk.css';
 
 const pages = [['/', 'Overview'], ['/portfolio', 'Portfolio'], ['/analysis', 'Analysis'], ['/operations', 'History']];
@@ -195,6 +196,9 @@ function Overview({ install, installed }) {
         <h1>Overview</h1>
         <span>Fictional session · {sessionDate(sampleDate)}</span>
       </div>
+      <div className="desk-title">
+        <Link className="challenge-link" to="/challenge">Start Challenge <ArrowRight size={17} aria-hidden="true" /></Link>
+      </div>
       <div className="desk-hero">
         <ValueChart />
         <section className="desk-mobile">
@@ -261,7 +265,8 @@ function PublicDesk() {
     };
   }, []);
   useEffect(() => {
-    const current = pages.find(([path]) => path === pathname)?.[1] || 'Run details';
+    const current = pages.find(([path]) => path === pathname)?.[1]
+      ?? (pathname === '/challenge' ? 'Challenge' : 'Run details');
     document.title = current + ' · Kandy Pulse demo';
     if (!window.location.hash) window.scrollTo(0, 0);
   }, [pathname]);
@@ -289,6 +294,7 @@ function PublicDesk() {
           <Route path="/" element={<Overview installed={installed} install={() => open('install')} />} />
           <Route path="/portfolio" element={<Portfolio />} />
           <Route path="/analysis" element={<Today />} />
+          <Route path="/challenge" element={<Challenge />} />
           <Route path="/operations" element={<Operations />} />
           <Route path="/operations/:id" element={<RunDetail />} />
           <Route path="*" element={<Link to="/">Return to the demo</Link>} />

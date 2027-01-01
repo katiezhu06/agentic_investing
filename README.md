@@ -317,14 +317,30 @@ arguments to `-m src.scheduler`, and **Start in** to the repository root.
 For overlapping task instances, choose **Do not start a new instance**. Use
 **Disable** to pause, **Enable** to resume, and **Delete** to remove the task.
 
-### You vs. Pulse — local simulation preview
+### You vs. Pulse — play the first simulated round
 
 Pulse is a rules-based agent. It evaluates only the fictional holdings and buy
 candidates you select. The challenge includes 50 fictional stocks across ten
 sectors, with simulated prices and component scores. These examples use no
 brokerage account, market API, or real orders.
 
-Run these commands from the repository root with Node 22.14 or later:
+From the repository root with Node 22.14 or later:
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run build:demo
+npm --prefix frontend run preview:demo
+```
+
+In the demo, choose **Start Challenge** or open `/challenge`. Build a portfolio
+or choose **Try a sample**, verify both starting accounts, then choose **Start**.
+Set your orders, choose **Confirm & Reveal** to lock both plans, and choose
+**Next Day** to see fills and compare the accounts. In the sample, sell
+NOVA-X and leave the other actions on Hold: Pulse waits and ends $100 ahead.
+**Reset round** restores the starting accounts; **Edit Portfolio** returns to
+setup. Challenge progress is in memory only and is not sent to any service.
+
+To inspect the decision rules separately in the terminal:
 
 ```bash
 node frontend/src/challenge/preview.js --list
