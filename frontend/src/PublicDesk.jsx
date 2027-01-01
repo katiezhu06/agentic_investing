@@ -35,7 +35,8 @@ const privacyText = {
     lines: [
       'This educational demo uses fictional positions, prices, news and scores. It cannot access your brokerage account or place orders. Scores describe a simulation and are not personal investment advice.',
       'No sign-in is required. Never enter a Robinhood password, verification code, account number or API key here. If prompted, close the page and check the address.',
-      'The demo filters sample data in your browser. It saves your preferred sort order on this device. Clearing site data removes that setting. Opening this notice or installing the app does not authorize account access.',
+      'The demo filters sample data in your browser and saves your preferred sort order on this device. If you opt in, it also saves your fictional challenge portfolio and confirmed orders only in this browser. Challenge data is not sent to us. Reset the challenge to remove that save, or clear site data to remove both settings.',
+      'Opening this notice or installing the app does not authorize account access.',
       'This build includes no advertising or analytics scripts. Your browser sends network information such as your IP address and requested URL to the host, which may log requests. Avoid putting private information into the history search.',
     ],
   },
@@ -44,7 +45,8 @@ const privacyText = {
     lines: [
       '本演示的持仓、价格、新闻与评分均为虚构，仅供学习。演示无法读取你的券商账户或下单。评分仅用于说明规则，不构成个人投资建议。',
       '无需登录。请勿输入 Robinhood 密码、验证码、账户号码或 API 密钥。若有人要求提供这些信息，请关闭页面并核对网址。',
-      '演示在浏览器中筛选样例数据，仅在本机保存排序偏好。清除网站数据可删除此设置。阅读声明或添加到主屏幕均不会授权访问账户。',
+      '演示在浏览器中筛选样例数据，并在本机保存排序偏好。只有主动启用存档，虚拟持仓和已确认的订单才会保存在此浏览器中，不会发送给我们。重置挑战可删除存档；清除网站数据可同时删除存档和排序偏好。',
+      '阅读声明或添加到主屏幕均不会授权访问账户。',
       '此版本未使用广告或行为分析脚本。浏览器会把 IP 地址和访问网址等信息发送给网站托管商，托管商可能保留访问日志。请勿在历史搜索框中输入私人信息。',
     ],
   },
@@ -67,7 +69,7 @@ function Safety() {
       {acceptsMessages() && <p>{language === 'en'
         ? 'Netlify hosts the site and processes contact forms. When you send a message, Netlify stores your reply address and message and may forward a copy to Katie’s Gmail. Katie uses these details to handle your inquiry. Email Katie to request deletion of your message.'
         : '本网站由 Netlify 托管。你主动提交留言后，Netlify 会保存你的回复邮箱和正文，并可将副本转发至 Katie 的 Gmail。Katie 使用这些信息处理你的来信。如需删除留言，请通过上述邮箱联系 Katie。'}</p>}
-      <small>Kandy Pulse · v1.1 · 29 Dec 2026</small>
+      <small>Kandy Pulse · v1.2 · 31 Dec 2026</small>
     </article>
   );
 }

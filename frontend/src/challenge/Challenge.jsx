@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { money, sessionDate } from '../format.js';
-import { decidePulse } from './decision.js';
-import { previewOrders, resetChallenge, settleRound, startChallenge, submitDecision } from './engine.js';
-import { challengeSetup, market, nextSession, sessionDates, stocks } from './market.js';
+import { previewOrders, resetChallenge, startChallenge } from './engine.js';
+import { challengeSetup, market, sessionDates, stocks } from './market.js';
+import {
+  beginProgress, lockProgress, newSaveId, readProgress, serializeProgress, settleProgress, writeProgress,
+} from './progress.js';
 import './challenge.css';
 
 const sectors = [...new Set(stocks.map(stock => stock.sector))].sort();
@@ -85,7 +87,7 @@ function AccountComparison({ game, closes, opening = false }) {
   );
 }
 
-function PortfolioSetup({ rows, cash, setRows, setCash, onStart }) {
+function PortfolioSetup({ rows, cash, setRows, setCash, onStart, saveChoice }) {
   const [query, setQuery] = useState('');
   const [sector, setSector] = useState('');
   const selected = new Set(rows.map(row => row.symbol));
@@ -195,6 +197,7 @@ function PortfolioSetup({ rows, cash, setRows, setCash, onStart }) {
         <p>Both accounts start with the same positions and cash at the {sessionDate(sessionDates[0])} close.</p>
         {game ? <AccountComparison game={game} closes={game.snapshot.closeCents} opening />
           : <p>Complete your starting portfolio to compare the accounts.</p>}
+        {saveChoice}
         <button type="button" className="challenge-button challenge-primary" disabled={!game}
           onClick={() => onStart(game)}>Start</button>
       </section>
@@ -338,40 +341,74 @@ function RoundResult({ game, session }) {
 }
 
 export default function Challenge() {
-  const [rows, setRows] = useState([]);
-  const [cash, setCash] = useState('4000.00');
+  const [storage, setStorage] = useState(readProgress);
+  const [rows, setRows] = useState(() => storage.restored?.rows ?? []);
+  const [cash, setCash] = useState(() => storage.restored?.cash ?? '4000.00');
   const [actions, setActions] = useState([]);
-  const [state, setState] = useState(emptyGame);
+  const [state, setState] = useState(() => storage.restored?.state ?? emptyGame);
+  const [saveEnabled, setSaveEnabled] = useState(() => Boolean(storage.restored));
+  const [confirmation, setConfirmation] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const pendingWrite = useRef(false);
+  const saveId = useRef(storage.restored?.id);
   const heading = useRef(null);
   const { phase, game, decision, session, error } = state;
   useEffect(() => { heading.current.focus(); }, [phase]);
 
-  function confirm() {
-    // Both plans commit together. The stage guard also handles a double click.
-    setState(current => {
-      if (current.phase !== 'plan') return current;
-      try {
-        const { game: active } = current;
-        const visitor = submitDecision(active, active.round, 'visitor', actions);
-        const pulse = decidePulse(visitor, market);
-        const locked = submitDecision(visitor, active.round, 'pulse', pulse.orders);
-        return { phase: 'reveal', game: locked, decision: pulse };
-      } catch (err) {
-        return { ...current, error: err.message };
-      }
+  function changeStorage(raw, after) {
+    if (pendingWrite.current) return;
+    pendingWrite.current = true;
+    setBusy(true);
+    writeProgress(storage.raw, raw).then(updated => {
+      // Keep the last known save for a later reset if this browser refused an update.
+      setStorage(updated.status === 'unavailable' ? { ...updated, raw: storage.raw } : updated);
+      if (updated.status !== 'ready') setSaveEnabled(false);
+      pendingWrite.current = false;
+      setBusy(false);
+      after();
     });
   }
 
+  function advance(next) {
+    // Move to the next screen after saving, or continue in memory if the write failed.
+    if (saveEnabled) changeStorage(serializeProgress(next, saveId.current), () => setState(next));
+    else setState(next);
+  }
+
+  function start(initial) {
+    if (phase !== 'setup' || pendingWrite.current) return;
+    if (saveEnabled) saveId.current = newSaveId();
+    advance(beginProgress(initial));
+  }
+
+  function confirm() {
+    if (phase !== 'plan' || pendingWrite.current) return;
+    try {
+      advance(lockProgress(state, actions));
+    } catch (err) {
+      setState({ ...state, error: err.message });
+    }
+  }
+
   function settle() {
-    setState(current => {
-      if (current.phase !== 'reveal') return current;
-      try {
-        const prices = nextSession(current.game);
-        return { phase: 'result', game: settleRound(current.game, current.game.round, prices), session: prices };
-      } catch (err) {
-        return { ...current, error: err.message };
-      }
-    });
+    if (phase !== 'reveal' || pendingWrite.current) return;
+    try {
+      advance(settleProgress(state));
+    } catch (err) {
+      setState({ ...state, error: err.message });
+    }
+  }
+
+  function restart(kind) {
+    const finish = () => {
+      setSaveEnabled(false);
+      setActions([]);
+      setConfirmation(null);
+      setState(kind === 'reset' ? beginProgress(resetChallenge(game.snapshot)) : emptyGame);
+    };
+    if ((storage.status === 'ready' || storage.status === 'unavailable') && typeof storage.raw === 'string') {
+      changeStorage(null, finish);
+    } else finish();
   }
 
   return (
@@ -381,15 +418,38 @@ export default function Challenge() {
         <h1 ref={heading} tabIndex={-1}>{{
           setup: 'Build My Portfolio', plan: 'Plan your first round', reveal: 'Both plans are locked', result: 'First round results',
         }[phase]}</h1>
-        <p>{phase === 'setup' ? 'Build a portfolio or edit the sample. Pulse, a rules-based agent, starts with an identical copy. Nothing is saved when you leave.'
+        <p>{phase === 'setup' ? 'Build a portfolio or edit the sample. Pulse, a rules-based agent, starts with an identical copy.'
           : phase === 'result' ? 'Compare both accounts after one simulated trading session.'
             : `Decision close: ${sessionDate(game.snapshot.sessionDates[0])}. No future prices are shown before settlement.`}</p>
       </header>
       {error && <p className="challenge-error" role="alert">{error}</p>}
-      {phase === 'setup' && <PortfolioSetup {...{ rows, cash, setRows, setCash }}
-        onStart={initial => setState(current => current.phase === 'setup' ? { phase: 'plan', game: initial } : current)} />}
-      {phase === 'plan' && <OrderPlanner {...{ game, actions, setActions }} onConfirm={confirm} />}
-      {phase === 'reveal' && <>
+      {storage.status === 'invalid' && <section className="challenge-card">
+        <p role="alert">This browser’s saved challenge is damaged or incompatible. Clear it to start saving again. You can still play without saving.</p>
+        <button type="button" className="challenge-button" disabled={busy} onClick={() => changeStorage(null, () => {})}>Clear unusable save</button>
+      </section>}
+      {storage.status === 'conflict' && <p className="challenge-error" role="alert">
+        Another tab changed the saved challenge. This tab did not overwrite it and is now playing without saving. Reload to see the latest saved progress.
+      </p>}
+      {storage.status === 'unavailable' && <p className="challenge-error" role="alert">
+        Browser storage is blocked or full. New progress will disappear on refresh; an earlier save may still be there.
+      </p>}
+      {saveEnabled && phase !== 'setup' && <p className="challenge-note">
+        Progress is saved in this browser. Unconfirmed orders are not saved.
+      </p>}
+      {busy && <p role="status">Updating browser save…</p>}
+      {phase === 'setup' && <fieldset className="challenge-fields-group" disabled={busy}>
+        <PortfolioSetup {...{ rows, cash, setRows, setCash }} onStart={start} saveChoice={
+          <label className="challenge-check">
+            <input type="checkbox" checked={saveEnabled} disabled={storage.status !== 'ready'}
+              onChange={event => setSaveEnabled(event.target.checked)} />
+            Save progress in this browser. Clearing site data removes it.
+          </label>
+        } />
+      </fieldset>}
+      {phase === 'plan' && <fieldset className="challenge-fields-group" disabled={busy || Boolean(confirmation)}>
+        <OrderPlanner {...{ game, actions, setActions }} onConfirm={confirm} />
+      </fieldset>}
+      {phase === 'reveal' && <div className="challenge-step">
         <div className="challenge-pair">
           <section className="challenge-card">
             <h2>Your locked plan</h2>
@@ -405,19 +465,25 @@ export default function Challenge() {
               <li key={item.symbol}><strong>{item.symbol}</strong> · {item.reason}</li>)}</ul>
           </section>
         </div>
-        <button type="button" className="challenge-button challenge-primary" onClick={settle}>Next Day</button>
-      </>}
+        <button type="button" className="challenge-button challenge-primary" disabled={busy || Boolean(confirmation)} onClick={settle}>Next Day</button>
+      </div>}
       {phase === 'result' && <RoundResult game={game} session={session} />}
-      {phase !== 'setup' && <div className="challenge-actions">
-        <button type="button" className="challenge-button" onClick={() => {
-          setActions([]);
-          setState(current => current.game ? { phase: 'plan', game: resetChallenge(current.game.snapshot) } : current);
-        }}>Reset round</button>
-        <button type="button" className="challenge-button" onClick={() => {
-          setActions([]);
-          setState(emptyGame);
+      {phase !== 'setup' && !confirmation && <div className="challenge-actions">
+        <button type="button" className="challenge-button" disabled={busy} onClick={() => setConfirmation('reset')}>Reset round</button>
+        <button type="button" className="challenge-button" disabled={busy} onClick={() => {
+          if (typeof storage.raw === 'string' && storage.status !== 'invalid') setConfirmation('edit');
+          else restart('edit');
         }}>Edit Portfolio</button>
       </div>}
+      {confirmation && <section className="challenge-card" aria-label="Confirm starting over">
+        <p>{confirmation === 'reset' ? 'Restore the starting accounts?' : 'Return to the portfolio builder?'}
+          {' '}This clears your saved challenge in this browser, if any, but keeps other preferences.</p>
+        <div className="challenge-actions">
+          <button type="button" className="challenge-button" disabled={busy}
+            onClick={() => restart(confirmation)}>{confirmation === 'reset' ? 'Confirm reset' : 'Confirm edit'}</button>
+          <button type="button" className="challenge-button" disabled={busy} onClick={() => setConfirmation(null)}>Cancel</button>
+        </div>
+      </section>}
     </div>
   );
 }

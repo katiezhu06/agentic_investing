@@ -338,7 +338,19 @@ Set your orders, choose **Confirm & Reveal** to lock both plans, and choose
 **Next Day** to see fills and compare the accounts. In the sample, sell
 NOVA-X and leave the other actions on Hold: Pulse waits and ends $100 ahead.
 **Reset round** restores the starting accounts; **Edit Portfolio** returns to
-setup. Challenge progress is in memory only and is not sent to any service.
+setup.
+
+Play is memory-only by default. To resume on this browser, check **Save progress
+in this browser** before choosing **Start**. The browser keeps your fictional
+opening portfolio and confirmed orders locally; it does not save unconfirmed
+order drafts or send the save to a service. Refresh before confirming, after
+revealing, or after settlement to return to the last saved screen without
+duplicating a fill. Clearing site data removes the save.
+
+Confirming **Reset round** removes the save without changing your other site
+preferences. An incompatible save can be cleared from the challenge screen.
+If storage is unavailable or another tab changed the save, you can continue
+playing in memory, but those changes will be lost on refresh.
 
 To inspect the decision rules separately in the terminal:
 
