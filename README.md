@@ -319,10 +319,25 @@ For overlapping task instances, choose **Do not start a new instance**. Use
 
 ### You vs. Pulse — play five simulated rounds
 
-Pulse is a rules-based agent. It evaluates only the fictional holdings and buy
-candidates you select. The challenge includes 50 fictional stocks across ten
-sectors, with simulated prices and component scores. These examples use no
-brokerage account, market API, or real orders.
+Pulse is a rules-based agent. It evaluates only the holdings and buy candidates
+you select. Search 200 companies across 11 sectors by ticker, name or alias
+(e.g. Google), then narrow the results by sector, QQQ or S&P 500. Both players
+see the same simulated prices, scores and news. No live quotes or trades.
+
+The [static catalog](frontend/src/challenge/catalog.js) uses the
+[QQQ holdings list](https://www.zacks.com/funds/etf/QQQ/holding) and
+[State Street’s SPY holdings](https://www.ssga.com/us/en/individual/library-content/products/fund-data/etfs/us/holdings-daily-us-en-spy.xlsx)
+as a proxy for the S&P 500. This selection includes 100 QQQ and 185 SPY companies,
+with 85 in both. Alphabet is represented once (GOOGL). The filters describe
+a snapshot, not current membership. Sector labels use the
+[S&P company dataset](https://github.com/datasets/s-and-p-500-companies)
+and manual classifications for additional companies. Frozen simulation inputs
+keep saved rounds reproducible. Original fictional games resume with their
+own companies and rules. Editing one starts a new selection.
+
+Company logos are local 64px PNGs from [CompaniesMarketCap](https://companiesmarketcap.com/),
+using GOOG for Alphabet and FER.MC for Ferrovial. Brand marks belong to their
+respective owners. The demo makes no external requests for logos or market data.
 
 From the repository root with Node 22.14 or later:
 
@@ -343,7 +358,7 @@ The history groups fills by round, including running cash and Pulse’s reasons.
 **Restart challenge** resets all rounds; **Edit Portfolio** returns to setup.
 
 Play is memory-only by default. To resume on this browser, check **Save progress
-in this browser** before choosing **Start**. The browser keeps your fictional
+in this browser** before choosing **Start**. The browser keeps your simulated
 opening portfolio and confirmed orders locally; it does not save unconfirmed
 order drafts or send the save to a service. Refresh before confirming, after
 revealing, or after settlement to return to the last saved screen without
@@ -378,9 +393,9 @@ decision close for preview and the opening price for settlement. Same-round
 sells do not free up cash or exposure for buys. Missing valuation or sector
 data prevents buying rather than awarding points.
 
-To try a sector limit, start with 18 shares of COVE-X and $8,069.50 in cash.
-Add MINT-X as a watchlist-only stock and enable buys. At a 35% sector limit,
-MINT-X scores 64/80 on research but just 10/20 on Fit: buying it would take
+To try a sector limit, start with 18 shares of JPM and $8,069.50 in cash.
+Add V as a watchlist-only stock and enable buys. At a 35% sector limit,
+V scores 64/80 on research but just 10/20 on Fit: buying it would take
 Financials exposure to 39.12%. Edit the portfolio and change the sector
 limit to 40%; the same purchase now passes at 20/20.
 
@@ -389,7 +404,7 @@ To inspect the decision rules separately in the terminal:
 ```bash
 node frontend/src/challenge/preview.js --list
 node frontend/src/challenge/preview.js
-node frontend/src/challenge/preview.js NOVA-X:10 ARC-X:20 LUMA-X:40 HEAL-X:0
+node frontend/src/challenge/preview.js AAPL:10 MSFT:20 XOM:40 JNJ:0
 ```
 
 Each argument is a ticker and a whole-share count. Zero opts a symbol into buying.
@@ -408,7 +423,7 @@ that order. An empty list means wait.
 ### Local React dashboard (Phase 3)
 
 **Public preview:** See [the public launch plan](PUBLIC_LAUNCH_PLAN.md) for
-the fictional, mobile-friendly demo. Run `npm --prefix frontend run dev:demo`
+the mobile-friendly simulation. Run `npm --prefix frontend run dev:demo`
 with dependencies installed. Only `frontend/dist-demo/` from
 `npm --prefix frontend run build:demo` is intended for static demo hosting.
 Keep the following private dashboard on loopback.

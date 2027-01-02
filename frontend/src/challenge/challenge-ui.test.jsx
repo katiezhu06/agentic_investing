@@ -37,23 +37,53 @@ afterEach(() => {
 });
 
 describe('public Pulse Challenge', () => {
+  it('combines fund, alias and sector filters, preserves picks, and falls back on image errors', () => {
+    open();
+    expect(screen.getByText('200 of 200 stocks')).toBeTruthy();
+    click('Show more (180 left)');
+    expect(screen.getAllByLabelText(/^Add /)).toHaveLength(40);
+    click('QQQ');
+    expect(screen.getByText('100 of 200 stocks')).toBeTruthy();
+    field('Stock search', 'Google');
+    const logo = button('Add GOOGL').closest('li').querySelector('img');
+    expect(logo.getAttribute('src')).toBe('/logos/GOOGL.png');
+    fireEvent.error(logo);
+    click('Add GOOGL');
+    field('Sector', 'Financials');
+    expect(screen.getByText('0 of 200 stocks')).toBeTruthy();
+    field('Stock search', 'JPM');
+    expect(screen.queryByLabelText('Add JPM')).toBeNull();
+    click('S&P 500');
+    click('Add JPM');
+    field('Stock search', '');
+    field('Sector', '');
+    expect(screen.getByText('185 of 200 stocks')).toBeTruthy();
+    expect(button('Add GOOGL').disabled).toBe(true);
+    expect(button('Remove JPM')).toBeTruthy();
+    field('Stock search', 'ZZZ-unknown');
+    click('Clear filters');
+    expect(screen.getByText('200 of 200 stocks')).toBeTruthy();
+    expect(button('Add GOOGL').disabled).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('links from Overview, builds a custom portfolio, and leaves observation-only stocks out of actions', () => {
     open('/');
     fireEvent.click(screen.getByRole('link', { name: 'Start Challenge' }));
     expect(screen.getByRole('heading', { name: 'Build My Portfolio' })).toBeTruthy();
-    expect(screen.getByText('Fictional data only.')).toBeTruthy();
-    field('Stock search', 'Nova Circuit');
-    expect(screen.getByText('1 of 50 fictional stocks')).toBeTruthy();
-    click('Add NOVA-X');
+    expect(screen.getByText('Simulated prices and scores.')).toBeTruthy();
+    field('Stock search', 'Apple');
+    expect(screen.getByText('1 of 200 stocks')).toBeTruthy();
+    click('Add AAPL');
     field('Stock search', '');
     field('Sector', 'Financials');
-    expect(screen.getByText('5 of 50 fictional stocks')).toBeTruthy();
-    click('Add MINT-X');
-    click('Add COVE-X');
-    click('Remove COVE-X');
-    fireEvent.click(screen.getByLabelText('Watchlist only: MINT-X'));
+    expect(screen.getByText('21 of 200 stocks')).toBeTruthy();
+    click('Add V');
+    click('Add JPM');
+    click('Remove JPM');
+    fireEvent.click(screen.getByLabelText('Watchlist only: V'));
     field('Available cash (USD)', '0.29');
-    field('Shares: NOVA-X', '2');
+    field('Shares: AAPL', '2');
     const you = screen.getByRole('region', { name: 'You account' });
     const pulse = screen.getByRole('region', { name: 'Pulse account' });
     for (const account of [you, pulse]) {
@@ -63,8 +93,8 @@ describe('public Pulse Challenge', () => {
       expect(within(account).getByText('Watchlist · 0 shares × $76.20')).toBeTruthy();
     }
     click('Start');
-    expect(screen.getByLabelText('Action for NOVA-X').value).toBe('wait');
-    expect(screen.queryByLabelText('Action for MINT-X')).toBeNull();
+    expect(screen.getByLabelText('Action for AAPL').value).toBe('wait');
+    expect(screen.queryByLabelText('Action for V')).toBeNull();
     expect(screen.queryByLabelText('Available cash (USD)')).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -72,49 +102,49 @@ describe('public Pulse Challenge', () => {
   it('keeps valid rows when inputs are invalid and does not start with only watchlist rows', () => {
     open();
     expect(button('Start').disabled).toBe(true);
-    field('Stock search', 'NOVA-X');
-    click('Add NOVA-X');
-    fireEvent.click(screen.getByLabelText('Watchlist only: NOVA-X'));
-    fireEvent.click(screen.getByLabelText('Allow buys: NOVA-X'));
+    field('Stock search', 'AAPL');
+    click('Add AAPL');
+    fireEvent.click(screen.getByLabelText('Watchlist only: AAPL'));
+    fireEvent.click(screen.getByLabelText('Allow buys: AAPL'));
     expect(button('Start').disabled).toBe(true);
     click('Try a sample');
-    field('Shares: ARC-X', '1.5');
+    field('Shares: MSFT', '1.5');
     field('Available cash (USD)', '0.001');
     expect(screen.getByText('Enter a positive whole number of shares.')).toBeTruthy();
     expect(screen.getByText('Enter non-negative cash with up to two decimals.')).toBeTruthy();
-    expect(screen.getByLabelText('Shares: LUMA-X').value).toBe('40');
+    expect(screen.getByLabelText('Shares: XOM').value).toBe('40');
     expect(button('Start').disabled).toBe(true);
-    field('Shares: ARC-X', '20');
+    field('Shares: MSFT', '20');
     field('Available cash (USD)', '0');
     expect(button('Start').disabled).toBe(false);
     click('Start');
-    field('Action for NOVA-X', 'buy');
-    expect(screen.getByRole('alert').textContent).toContain('No budget for NOVA-X');
+    field('Action for AAPL', 'buy');
+    expect(screen.getByRole('alert').textContent).toContain('No budget for AAPL');
     expect(button('Confirm & Reveal').disabled).toBe(true);
-    field('Action for NOVA-X', 'sell');
+    field('Action for AAPL', 'sell');
     expect(button('Confirm & Reveal').disabled).toBe(false);
   });
 
   it('reprioritizes two buys and previews the smaller reservation from remaining cash', () => {
     open();
     click('Try a sample');
-    fireEvent.click(screen.getByLabelText('Allow buys: VALE-X'));
+    fireEvent.click(screen.getByLabelText('Allow buys: CAT'));
     field('Available cash (USD)', '2500');
     field('Stock limit (%)', '100');
     field('Sector limit (%)', '100');
     click('Start');
-    field('Action for NOVA-X', 'buy');
-    field('Action for VALE-X', 'buy');
+    field('Action for AAPL', 'buy');
+    field('Action for CAT', 'buy');
     const reservations = () => within(screen.getByRole('heading', { name: 'Buy priority' }).parentElement)
       .getAllByRole('listitem').map(item => item.textContent);
-    expect(reservations()[0]).toContain('NOVA-X · $1,700.00 reserved');
-    expect(reservations()[1]).toContain('VALE-X · $800.00 reserved');
-    click('Move VALE-X earlier');
-    expect(reservations()[0]).toContain('VALE-X · $1,700.00 reserved');
-    expect(reservations()[1]).toContain('NOVA-X · $800.00 reserved');
+    expect(reservations()[0]).toContain('AAPL · $1,700.00 reserved');
+    expect(reservations()[1]).toContain('CAT · $800.00 reserved');
+    click('Move CAT earlier');
+    expect(reservations()[0]).toContain('CAT · $1,700.00 reserved');
+    expect(reservations()[1]).toContain('AAPL · $800.00 reserved');
     click('Confirm & Reveal');
-    expect(screen.getByText('Buy VALE-X · up to $1,700.00')).toBeTruthy();
-    expect(screen.getByText('Buy NOVA-X · up to $800.00')).toBeTruthy();
+    expect(screen.getByText('Buy CAT · up to $1,700.00')).toBeTruthy();
+    expect(screen.getByText('Buy AAPL · up to $800.00')).toBeTruthy();
   });
 
   it('previews existing exposure, keeps cash unchanged when adding watchlist entries, and locks valid limits', () => {
@@ -123,12 +153,12 @@ describe('public Pulse Challenge', () => {
     expect(screen.getByLabelText('Stock limit (%)').value).toBe('25');
     expect(screen.getByLabelText('Sector limit (%)').value).toBe('35');
     expect(screen.getByText('Technology sector: 40% / 35% limit').textContent).toContain('Over limit');
-    expect(screen.getByText('NOVA-X stock: 20% / 25% limit')).toBeTruthy();
+    expect(screen.getByText('AAPL stock: 20% / 25% limit')).toBeTruthy();
     field('Sector limit (%)', '100.01');
     expect(screen.getByText(/Enter limits from 0 to 100%/)).toBeTruthy();
     expect(button('Start').disabled).toBe(true);
     field('Sector limit (%)', '40');
-    fireEvent.click(screen.getByLabelText('Allow buys: VALE-X'));
+    fireEvent.click(screen.getByLabelText('Allow buys: CAT'));
     expect(screen.getByLabelText('Available cash (USD)').value).toBe('4000.00');
     click('Start');
     expect(screen.queryByLabelText('Sector limit (%)')).toBeNull();
@@ -141,17 +171,17 @@ describe('public Pulse Challenge', () => {
     ['8067.46', '39.12498%', false],
   ])('distinguishes rounded sector weights at the 39.12% boundary with cash %s', (cash, projected, allowed) => {
     open();
-    field('Stock search', 'COVE-X');
-    click('Add COVE-X');
-    field('Shares: COVE-X', '18');
+    field('Stock search', 'JPM');
+    click('Add JPM');
+    field('Shares: JPM', '18');
     field('Available cash (USD)', cash);
-    field('Stock search', 'MINT-X');
-    click('Add MINT-X');
-    fireEvent.click(screen.getByLabelText('Watchlist only: MINT-X'));
-    fireEvent.click(screen.getByLabelText('Allow buys: MINT-X'));
+    field('Stock search', 'V');
+    click('Add V');
+    fireEvent.click(screen.getByLabelText('Watchlist only: V'));
+    fireEvent.click(screen.getByLabelText('Allow buys: V'));
     field('Sector limit (%)', '39.12');
     click('Start');
-    field('Action for MINT-X', 'buy');
+    field('Action for V', 'buy');
     expect(screen.getByText(new RegExp('sector: ' + projected.replace('.', '\\.')))).toBeTruthy();
     expect(button('Confirm & Reveal').disabled).toBe(!allowed);
     expect(screen.getByText('Portfolio Fit: ' + (allowed ? '20' : '10') + '/20')).toBeTruthy();
@@ -159,20 +189,20 @@ describe('public Pulse Challenge', () => {
 
   it('blocks both participants on sector fit, then admits the same 64/80 stock at 40%', () => {
     open();
-    field('Stock search', 'COVE-X');
-    click('Add COVE-X');
-    field('Shares: COVE-X', '18');
+    field('Stock search', 'JPM');
+    click('Add JPM');
+    field('Shares: JPM', '18');
     field('Available cash (USD)', '8069.50');
-    field('Stock search', 'MINT-X');
-    click('Add MINT-X');
-    fireEvent.click(screen.getByLabelText('Watchlist only: MINT-X'));
-    fireEvent.click(screen.getByLabelText('Allow buys: MINT-X'));
+    field('Stock search', 'V');
+    click('Add V');
+    fireEvent.click(screen.getByLabelText('Watchlist only: V'));
+    fireEvent.click(screen.getByLabelText('Allow buys: V'));
     click('Start');
-    field('Action for MINT-X', 'buy');
+    field('Action for V', 'buy');
     expect(screen.getByText('Projected stock: 19.81% · Financials sector: 39.12%')).toBeTruthy();
     expect(screen.getByText('Portfolio Fit: 10/20')).toBeTruthy();
     expect(button('Confirm & Reveal').disabled).toBe(true);
-    field('Action for MINT-X', 'wait');
+    field('Action for V', 'wait');
     click('Confirm & Reveal');
     const pulse = () => within(screen.getByRole('heading', { name: 'Pulse’s locked plan' }).parentElement);
     expect(pulse().getByText('Wait · no orders')).toBeTruthy();
@@ -182,11 +212,11 @@ describe('public Pulse Challenge', () => {
     click('Edit Portfolio');
     field('Sector limit (%)', '40');
     click('Start');
-    field('Action for MINT-X', 'buy');
+    field('Action for V', 'buy');
     expect(screen.getByText('Portfolio Fit: 20/20')).toBeTruthy();
     expect(button('Confirm & Reveal').disabled).toBe(false);
     click('Confirm & Reveal');
-    expect(pulse().getByText('Buy MINT-X · up to $2,000.00')).toBeTruthy();
+    expect(pulse().getByText('Buy V · up to $2,000.00')).toBeTruthy();
     expect(pulse().getByText('Stock score: 64/80')).toBeTruthy();
   });
 
@@ -194,29 +224,29 @@ describe('public Pulse Challenge', () => {
     open();
     click('Try a sample');
     click('Start');
-    field('Action for NOVA-X', 'sell');
+    field('Action for AAPL', 'sell');
     expect(screen.queryByText(/Pulse’s locked plan|exceeds the 20-session average/)).toBeNull();
     const confirm = button('Confirm & Reveal');
     act(() => { confirm.click(); confirm.click(); });
     expect(screen.getByRole('heading', { name: 'Both plans are locked' })).toBeTruthy();
-    expect(screen.getByText('Sell all NOVA-X shares')).toBeTruthy();
+    expect(screen.getByText('Sell all AAPL shares')).toBeTruthy();
     expect(screen.getByText('Wait · no orders')).toBeTruthy();
     expect(screen.queryByText('$210.00', { exact: false })).toBeNull();
-    expect(screen.queryByLabelText('Action for NOVA-X')).toBeNull();
+    expect(screen.queryByLabelText('Action for AAPL')).toBeNull();
     const next = button('Next Day');
     act(() => { next.click(); next.click(); });
     expect(screen.getByRole('heading', { name: 'Pulse ahead by $100.00' })).toBeTruthy();
-    expect(screen.getAllByText('Sold 10 NOVA-X at $200.00')).toHaveLength(1);
+    expect(screen.getAllByText('Sold 10 AAPL at $200.00')).toHaveLength(1);
     expect(screen.getByText('10 shares × $210.00')).toBeTruthy();
     expect(screen.getByText('+$100.00', { exact: false })).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'You account' })).getByText('$9,900.00')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'Pulse account' })).getByText('$10,000.00')).toBeTruthy();
     click('Restart challenge');
     click('Confirm reset');
-    expect(screen.getByLabelText('Action for NOVA-X').value).toBe('wait');
+    expect(screen.getByLabelText('Action for AAPL').value).toBe('wait');
     expect(screen.getByText('10 shares · closing price $200.00')).toBeTruthy();
     click('Edit Portfolio');
-    expect(screen.getByLabelText('Shares: NOVA-X').value).toBe('10');
+    expect(screen.getByLabelText('Shares: AAPL').value).toBe('10');
     expect(screen.getByLabelText('Available cash (USD)').value).toBe('4000.00');
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -238,18 +268,18 @@ describe('public Pulse Challenge', () => {
     chooseSavedSample();
     await screen.findByRole('heading', { name: 'Plan your first round' });
     expect(JSON.parse(localStorage.getItem(progressKey)).initial.fitLimits).toEqual({ stockBps: 2500, sectorBps: 3500 });
-    field('Action for NOVA-X', 'sell');
+    field('Action for AAPL', 'sell');
     reload();
-    expect(screen.getByLabelText('Action for NOVA-X').value).toBe('wait');
+    expect(screen.getByLabelText('Action for AAPL').value).toBe('wait');
     expect(screen.getByText('10 shares · closing price $200.00')).toBeTruthy();
     expect(screen.getByText('Unreserved cash:').textContent).toBe('Unreserved cash: $4,000.00');
-    field('Action for NOVA-X', 'sell');
+    field('Action for AAPL', 'sell');
     const confirm = button('Confirm & Reveal');
     act(() => { confirm.click(); confirm.click(); });
     await screen.findByRole('heading', { name: 'Both plans are locked' });
     const locked = localStorage.getItem(progressKey);
     reload();
-    expect(screen.getByText('Sell all NOVA-X shares')).toBeTruthy();
+    expect(screen.getByText('Sell all AAPL shares')).toBeTruthy();
     expect(screen.queryByText('$210.00', { exact: false })).toBeNull();
     expect(localStorage.getItem(progressKey)).toBe(locked);
     const next = button('Next Day');
@@ -258,7 +288,7 @@ describe('public Pulse Challenge', () => {
     const settled = localStorage.getItem(progressKey);
     reload();
     expect(screen.getByRole('heading', { name: 'Pulse ahead by $100.00' })).toBeTruthy();
-    expect(screen.getAllByText('Sold 10 NOVA-X at $200.00')).toHaveLength(1);
+    expect(screen.getAllByText('Sold 10 AAPL at $200.00')).toHaveLength(1);
     expect(within(screen.getByRole('region', { name: 'You account' })).getByText('$9,900.00')).toBeTruthy();
     expect(localStorage.getItem(progressKey)).toBe(settled);
     expect(fetch).not.toHaveBeenCalled();
@@ -272,12 +302,12 @@ describe('public Pulse Challenge', () => {
       await screen.findByRole('heading', { name: plan });
       reload();
       expect(screen.getByRole('heading', { name: plan })).toBeTruthy();
-      expect(screen.getByLabelText('Action for NOVA-X').value).toBe('wait');
-      if (round === 1) field('Action for NOVA-X', 'sell');
+      expect(screen.getByLabelText('Action for AAPL').value).toBe('wait');
+      if (round === 1) field('Action for AAPL', 'sell');
       click('Confirm & Reveal');
       await screen.findByRole('heading', { name: 'Both plans are locked' });
       reload();
-      expect(screen.queryByLabelText('Action for NOVA-X')).toBeNull();
+      expect(screen.queryByLabelText('Action for AAPL')).toBeNull();
       click('Next Day');
       const title = round === 5 ? 'Challenge results' : 'Round ' + round + ' summary';
       await screen.findByRole('heading', { name: title });
@@ -286,7 +316,7 @@ describe('public Pulse Challenge', () => {
       const saved = JSON.parse(localStorage.getItem(progressKey));
       expect(saved.history).toHaveLength(round);
       expect(saved.history.every(batch => batch.settled)).toBe(true);
-      expect(screen.getAllByText('Sold 10 NOVA-X at $200.00')).toHaveLength(1);
+      expect(screen.getAllByText('Sold 10 AAPL at $200.00')).toHaveLength(1);
       if (round < 5) click('Continue to round ' + (round + 1));
     }
     expect(screen.queryByRole('button', { name: /Continue to round/ })).toBeNull();
@@ -313,7 +343,7 @@ describe('public Pulse Challenge', () => {
     expect(localStorage.getItem('unrelated-site-preference')).toBe('keep');
     reload();
     expect(screen.getByRole('heading', { name: 'Build My Portfolio' })).toBeTruthy();
-    expect(screen.queryByLabelText('Shares: NOVA-X')).toBeNull();
+    expect(screen.queryByLabelText('Shares: AAPL')).toBeNull();
   });
 
   it('recovers from a corrupt save only after explicitly clearing it', async () => {
@@ -347,7 +377,7 @@ describe('public Pulse Challenge', () => {
     await screen.findByRole('heading', { name: 'Plan your first round' });
     const previous = localStorage.getItem(progressKey);
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
-    field('Action for NOVA-X', 'sell');
+    field('Action for AAPL', 'sell');
     click('Confirm & Reveal');
     await screen.findByRole('heading', { name: 'Both plans are locked' });
     expect(screen.getByRole('alert').textContent).toContain('Browser storage is blocked or full');

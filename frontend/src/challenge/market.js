@@ -1,4 +1,6 @@
-// Fictional stocks and hand-authored scenarios for the challenge only.
+import { catalog } from './catalog.js';
+
+// Keep the original simulation inputs stable for previously saved games.
 // Symbol, company, sector, starting close in cents, fundamentals, technicals,
 // optional news, and a trend path. Four symbols reproduce the Step 01 prices.
 const rows = [
@@ -63,7 +65,8 @@ const rows = [
   ['DIAL-X', 'Dial Signal', 'Communication Services', 2240, 22, 15, 11, 'fall'],
 ];
 
-export const dataVersion = 'fictional-50-v1';
+const legacyVersion = 'fictional-50-v1';
+export const dataVersion = 'catalog-200-v1';
 export const calendar = [
   '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-23', '2026-11-24',
   '2026-11-25', '2026-11-27', '2026-11-30', '2026-12-01', '2026-12-02',
@@ -88,7 +91,7 @@ const firstSession = {
   'LUMA-X': [5000, 5000], 'VALE-X': [8000, 8400],
 };
 
-function makeStock([symbol, name, sector, start, fundamental, technical, news, path], index) {
+function makeStock([symbol, name, sector, start, fundamental, technical, news, path], index, opening) {
   const bars = {};
   const quote = points => Math.round(start * (10000 + points) / 10000);
   const slope = { rise: 24, turn: 15, range: 0, recover: -18, fall: -25, dip: -12 }[path];
@@ -100,7 +103,7 @@ function makeStock([symbol, name, sector, start, fundamental, technical, news, p
   for (const [day, date] of sessionDates.entries()) {
     const gap = ((index * 7 + day * 3) % 11 - 5) * 8;
     const open = Math.round(previous * (10000 + gap) / 10000);
-    const [openCents, closeCents] = (day === 1 && firstSession[symbol])
+    const [openCents, closeCents] = (day === 1 && opening)
       || [open, quote(paths[path][day] + (day ? (index % 7 - 3) * day * 9 : 0))];
     // Simulated component scores follow the dashboard schema and use today's inputs only.
     const trend = Math.max(0, Math.min(20, technical + Math.sign(closeCents - previous) * 2));
@@ -120,32 +123,76 @@ function makeStock([symbol, name, sector, start, fundamental, technical, news, p
   return { symbol, name, sector, bars };
 }
 
-export const stocks = rows.map(makeStock);
+// Keep the sample ledger and teaching examples reproducible. Other companies
+// cycle through the same fictional scenarios with distinct price variations.
+const examples = {
+  AAPL: 'NOVA-X',
+  MSFT: 'ARC-X',
+  NVDA: 'CHIP-X',
+  AMD: 'BYTE-X',
+  AVGO: 'KITE-X',
+  XOM: 'LUMA-X',
+  CVX: 'SOLR-X',
+  COP: 'TIDE-X',
+  CAT: 'VALE-X',
+  GE: 'MESA-X',
+  LIN: 'ORBI-X',
+  JPM: 'COVE-X',
+  V: 'MINT-X',
+  JNJ: 'HEAL-X',
+};
+
+export const stocks = catalog.map((company, index) => {
+  const example = examples[company.symbol];
+  const profile = example ? rows.findIndex(row => row[0] === example) : index % rows.length;
+  const [, , , start, fundamental, technical, news, path] = rows[profile];
+  const opening = example ? firstSession[example] : undefined;
+  const price = example ? start : start + index * 23;
+  const { bars } = makeStock(
+    [company.symbol, company.name, company.sector, price, fundamental, technical, news, path],
+    example ? profile : index, opening,
+  );
+  return { ...company, bars };
+});
 export const market = { dataVersion, calendar, bySymbol: Object.fromEntries(stocks.map(s => [s.symbol, s])) };
+
+// Rebuild the old fictional market only when a visitor resumes a saved game.
+let legacyMarket;
+export function marketFor(version) {
+  if (version === dataVersion) return market;
+  if (version !== legacyVersion) throw new Error('Unknown simulation version');
+  if (!legacyMarket) {
+    const original = rows.map((row, index) => makeStock(row, index, firstSession[row[0]]));
+    legacyMarket = { dataVersion: legacyVersion, calendar, bySymbol: Object.fromEntries(original.map(s => [s.symbol, s])) };
+  }
+  return legacyMarket;
+}
 
 // Map only the visitor's selection into the Step 01 engine. An empty watchlist
 // position must be explicitly opted into the trading universe.
-export function challengeSetup(cashCents, selections, fitLimits) {
+export function challengeSetup(cashCents, selections, fitLimits, scenario = market) {
   const holdings = selections.map(({ symbol, shares, buyCandidate }) => {
     const key = typeof symbol === 'string' ? symbol.trim().toUpperCase() : '';
-    const stock = market.bySymbol[key];
-    if (!stock) throw new Error('Unknown fictional stock: ' + key);
+    const stock = scenario.bySymbol[key];
+    if (!stock) throw new Error('Unknown simulation stock: ' + key);
     return { symbol: key, shares, buyCandidate, sector: stock.sector, closeCents: stock.bars[sessionDates[0]].closeCents };
   });
-  return { cashCents, stocks: holdings, dataVersion, sessionDates, ...(fitLimits !== undefined && { fitLimits }) };
+  return { cashCents, stocks: holdings, dataVersion: scenario.dataVersion, sessionDates, ...(fitLimits !== undefined && { fitLimits }) };
 }
 
 // Pass only this settlement record to the engine after both decisions are locked.
 export function nextSession(game) {
   const { snapshot, round } = game;
   const date = snapshot.sessionDates[round];
-  if (!date || snapshot.dataVersion !== dataVersion || date !== sessionDates[round]) {
+  const { dataVersion } = snapshot;
+  const scenario = marketFor(dataVersion);
+  if (!date || date !== sessionDates[round]) {
     throw new Error('Unavailable fictional session');
   }
   const openCents = {};
   const closeCents = {};
   for (const symbol of Object.keys(snapshot.closeCents)) {
-    const bar = market.bySymbol[symbol].bars[date];
+    const bar = scenario.bySymbol[symbol].bars[date];
     openCents[symbol] = bar.openCents;
     closeCents[symbol] = bar.closeCents;
   }

@@ -146,11 +146,6 @@
 .desk-stock > span:last-child { justify-content: space-between; }
 .desk-stock small { display: block; color: var(--muted); margin-top: 3px; font-size: 13px; }
 .desk-labels { margin-top: 13px; color: var(--muted); font-size: 12px; min-height: 38px; border: 0; }
-.desk-symbol { display: grid; place-content: center; background: #221f1c; color: #fff; width: 37px; height: 37px; border-radius: 50%; flex: none; }
-.desk-symbol.s1 { background: #fa6714; color: #281805; }
-.desk-symbol.s2 { background: #e5dfcc; color: #413a24; }
-.desk-symbol.s3 { background: #6f6059; }
-.desk-symbol.s4 { background: #ffd3a7; color: #623108; }
 .desk-foot { margin-top: 34px; padding: 21px 0 32px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; flex-wrap: wrap; }
 .public-desk dialog {
   width: min(490px, 92vw);
@@ -188,7 +183,7 @@
   .desk-stock { grid-template-columns: 1.6fr .85fr 1fr; font-size: 13px; gap: 6px; }
   .desk-stock > span:first-child { gap: 6px; min-width: 0; }
   .desk-stock > span:nth-child(2) { display: none; }
-  .desk-symbol { display: none; }
+  .desk-stock .stock-logo { width: 28px; height: 28px; padding: 4px; }
   .desk-stock small { font-size: 11px; }
   .desk-notice { align-items: flex-start; margin-top: 12px; padding: 10px; font-size: 12px; }
   .desk-period button { padding: 11px 10px; }
@@ -322,3 +317,20 @@
 .desk-contact .contact-preview { padding: 12px; background: #fff1de; border-radius: 10px; }
 .contact-preview a { color: var(--orange-ink); font-weight: 700; text-underline-offset: 3px; }
 .contact-preview svg { vertical-align: middle; }
+
+.stock-logo {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 5px;
+  background: white;
+  border: 1px solid var(--soft-line);
+  border-radius: 12px;
+  color: var(--orange-ink);
+  font-weight: 700;
+}
+.stock-logo img { width: 100%; height: 100%; object-fit: contain; }
+.challenge strong .stock-logo { margin-right: 7px; width: 30px; height: 30px; border-radius: 9px; }

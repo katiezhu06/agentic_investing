@@ -1,21 +1,21 @@
 // Hand-authored teaching examples. This module has no access to the local API.
 const companies = [
-  ['NOVA-X', 'Nova Circuit', 142.25, 45, 23, 15, 10],
-  ['ARC-X', 'Arc Systems', 86.5, 80, 20, 14, 10],
-  ['LUMA-X', 'Luma Energy', 57.2, 60, 18, 12, 10],
-  ['VALE-X', 'Vale Robotics', 102, 30, 19, 10, null],
-  ['ORBI-X', 'Orbit Materials', 44, 0],
-  ['MESA-X', 'Mesa Works', 62.5, 15],
+  ['AAPL', 'Apple', 142.25, 45, 23, 15, 10],
+  ['MSFT', 'Microsoft', 86.5, 80, 20, 14, 10],
+  ['XOM', 'ExxonMobil', 57.2, 60, 18, 12, 10],
+  ['CAT', 'Caterpillar Inc.', 102, 30, 19, 10, null],
+  ['LIN', 'Linde plc', 44, 0],
+  ['GE', 'GE Aerospace', 62.5, 15],
 ];
 const dates = ['2026-12-16', '2026-12-18', '2026-12-21'];
 export const sampleDate = dates.at(-1);
 const stamp = (date) => date + 'T17:45:00Z';
 
 function sampleScore([symbol, , , , fundamental, technical, market], index) {
-  const first = symbol === 'NOVA-X';
+  const first = symbol === 'AAPL';
   const trend = first ? [9, 12, 15][index] : technical;
   const base = market == null ? null : fundamental + trend + market;
-  const news = first ? { news_score: 10, headlines: ['Nova Circuit announces a simulated factory update'] }
+  const news = first ? { news_score: 10, headlines: ['Sample scenario: a factory expansion is announced'] }
     : { news_score: null, reason: 'No matching articles in this example.' };
   const previous = index && base != null ? (first ? base - 3 : base) : null;
   return {
@@ -42,7 +42,7 @@ const runs = dates.map((date, index) => ({
   started_at: stamp(date), finished_at: date + 'T17:45:22Z',
   symbols: companies.slice(0, 5).map(([symbol]) => symbol), scored_count: 4,
   scores: companies.slice(0, 4).map((company) => sampleScore(company, index)),
-  skipped: { 'ORBI-X': 'Earnings per share unavailable in this sample.' },
+  skipped: { 'LIN': 'Earnings per share unavailable in this sample.' },
   market_snapshot: { market_score: 10 },
 })).reverse();
 

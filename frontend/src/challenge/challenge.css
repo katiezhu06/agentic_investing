@@ -38,11 +38,24 @@
 .challenge .challenge-primary:hover:not(:disabled), .public-desk .challenge-link:hover { background: #783006; }
 .challenge .challenge-button:disabled { opacity: .63; cursor: default; }
 .challenge-catalog, .challenge-lines, .challenge-positions { list-style: none; padding: 0; margin: 0; }
-.challenge-catalog { max-height: 19rem; overflow: auto; }
+.challenge-catalog { max-height: 25rem; overflow: auto; scrollbar-gutter: stable; }
+.catalog-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.catalog-filters button {
+  min-height: 40px; padding: 6px 16px; border-radius: 24px;
+  background: transparent; color: var(--ink); border: 1px solid var(--line);
+  font-size: .88rem; font-weight: 650;
+}
+.catalog-filters button[aria-pressed="true"] { background: var(--ink); color: white; }
+.catalog-identity { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .9rem; }
+.catalog-identity strong { margin-right: 5px; font-size: 1rem; }
+.catalog-identity small { display: block; color: var(--muted); font-size: .81rem; }
+.challenge-catalog .challenge-button { color: var(--orange-ink); background: #fff0df; border-color: #f8d5b9; }
+.challenge-catalog li:focus-within, .challenge-catalog li:hover { background: #fff9f1; }
 .challenge-catalog li, .challenge-positions li, .challenge-lines li { border-top: 1px solid var(--soft-line); padding: 8px 0; }
 .challenge-catalog li, .challenge-lines li {
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 10px;
 }
+.challenge-catalog li.catalog-more { justify-content: center; }
 .challenge-positions li { display: grid; gap: 4px; }
 .challenge-orders { padding-inline-start: 1.3rem; margin-block: 0; }
 .challenge-orders li + li { margin-top: 5px; }
@@ -60,3 +73,5 @@
   .challenge-pair { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .challenge { gap: 14px; }
 }
+
+.challenge-orders > li > .stock-logo { width: 28px; height: 28px; margin-right: 6px; border-radius: 8px; }

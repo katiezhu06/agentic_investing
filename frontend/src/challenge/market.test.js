@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { settleRound, startChallenge, submitDecision } from './engine.js';
 import { decidePulse } from './decision.js';
@@ -14,16 +15,27 @@ function play(game, visitor = wait) {
   return settleRound(both, game.round, nextSession(both));
 }
 
-describe('fictional challenge universe', () => {
-  it('covers 10 sectors evenly, retaining the six dashboard symbols', () => {
-    expect(stocks).toHaveLength(50);
-    expect(new Set(stocks.map(stock => stock.symbol)).size).toBe(50);
-    expect(new Set(stocks.map(stock => stock.name)).size).toBe(50);
-    expect(Object.values(Object.groupBy(stocks, stock => stock.sector)).map(group => group.length))
-      .toEqual(Array(10).fill(5));
+describe('simulated challenge universe', () => {
+  it('covers 200 companies across eleven sectors with overlapping fund membership', () => {
+    expect(stocks).toHaveLength(200);
+    expect(new Set(stocks.map(stock => stock.symbol)).size).toBe(200);
+    expect(new Set(stocks.map(stock => stock.name)).size).toBe(200);
+    expect(new Set(stocks.map(stock => stock.sector)).size).toBe(11);
+    expect(stocks.filter(stock => stock.qqq)).toHaveLength(100);
+    expect(stocks.filter(stock => stock.sp500)).toHaveLength(185);
+    expect(stocks.every(stock => stock.qqq || stock.sp500)).toBe(true);
     expect(overview.rows).toHaveLength(6);
     for (const row of overview.rows) expect(market.bySymbol[row.symbol].name).toBe(row.name);
     expect(() => challengeSetup(100, [choose('UNSUPPORTED')])).toThrow(/Unknown/);
+  });
+
+  it('ships a distinct local PNG for every selectable ticker', () => {
+    const images = stocks.map(({ symbol }) => {
+      const bytes = readFileSync(`demo-public/logos/${symbol}.png`);
+      expect(bytes.subarray(1, 4).toString()).toBe('PNG');
+      return bytes.toString('base64');
+    });
+    expect(new Set(images).size).toBe(stocks.length);
   });
 
   it('has a full prior window and valid, dated observations for every ticker and round', () => {
@@ -43,12 +55,12 @@ describe('fictional challenge universe', () => {
     }
   });
 
-  it('reproduces the Step 01 ledger using the same four symbols and simulated quotes', () => {
+  it('reproduces the Step 01 ledger using the sample scenario with real tickers', () => {
     const game = startChallenge(challengeSetup(400_000, [
-      choose('NOVA-X', 10), choose('ARC-X', 20), choose('LUMA-X', 40),
-      { symbol: 'VALE-X', shares: 0 },
+      choose('AAPL', 10), choose('MSFT', 20), choose('XOM', 40),
+      { symbol: 'CAT', shares: 0 },
     ]));
-    const visitor = submitDecision(game, 1, 'visitor', { type: 'sell', symbol: 'NOVA-X' });
+    const visitor = submitDecision(game, 1, 'visitor', { type: 'sell', symbol: 'AAPL' });
     const decision = decidePulse(game, market);
     const locked = submitDecision(visitor, 1, 'pulse', decision.orders);
     const result = settleRound(locked, 1, nextSession(locked));
@@ -58,7 +70,7 @@ describe('fictional challenge universe', () => {
     expect(decision.orders).toEqual([]);
   });
 
-  it('allows a visitor to select and buy any of the 50 symbols with virtual cash', () => {
+  it('allows a visitor to select and buy any of the 200 symbols with virtual cash', () => {
     for (const { symbol } of stocks) {
       const game = startChallenge(challengeSetup(1_000_000, [choose(symbol, 0)]));
       const result = play(game, { type: 'buy', symbol });
@@ -68,7 +80,7 @@ describe('fictional challenge universe', () => {
     }
   });
 
-  it('plays five settlements for all 50 stocks, in mixed portfolios and individually', () => {
+  it('plays five settlements for all 200 stocks, in mixed portfolios and individually', () => {
     const types = new Set();
     for (const selection of [stocks, ...stocks.map(stock => [stock])]) {
       let game = startChallenge(challengeSetup(1_000_000, selection.map(stock => choose(stock.symbol))));
@@ -97,10 +109,10 @@ describe('fictional challenge universe', () => {
   });
 
   it('replays identically and can select a watchlist candidate after both portfolios diverge', () => {
-    const setup = challengeSetup(1_000_000, [choose('NOVA-X'), choose('HEAL-X', 0)]);
-    const visitor = { type: 'sell', symbol: 'NOVA-X' };
+    const setup = challengeSetup(1_000_000, [choose('AAPL'), choose('JNJ', 0)]);
+    const visitor = { type: 'sell', symbol: 'AAPL' };
     const first = play(startChallenge(setup), visitor);
-    expect(first.pulse.ledger[0]).toMatchObject({ type: 'buy', symbol: 'HEAL-X', status: 'filled' });
+    expect(first.pulse.ledger[0]).toMatchObject({ type: 'buy', symbol: 'JNJ', status: 'filled' });
     expect(first.visitor.positions).toEqual({});
     expect(first).toEqual(play(startChallenge(setup), visitor));
   });
