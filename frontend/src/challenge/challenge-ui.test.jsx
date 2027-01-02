@@ -100,6 +100,8 @@ describe('public Pulse Challenge', () => {
     click('Try a sample');
     fireEvent.click(screen.getByLabelText('Allow buys: VALE-X'));
     field('Available cash (USD)', '2500');
+    field('Stock limit (%)', '100');
+    field('Sector limit (%)', '100');
     click('Start');
     field('Action for NOVA-X', 'buy');
     field('Action for VALE-X', 'buy');
@@ -113,6 +115,58 @@ describe('public Pulse Challenge', () => {
     click('Confirm & Reveal');
     expect(screen.getByText('Buy VALE-X · up to $1,700.00')).toBeTruthy();
     expect(screen.getByText('Buy NOVA-X · up to $800.00')).toBeTruthy();
+  });
+
+  it('previews existing exposure, keeps cash unchanged when adding watchlist entries, and locks valid limits', () => {
+    open();
+    click('Try a sample');
+    expect(screen.getByLabelText('Stock limit (%)').value).toBe('25');
+    expect(screen.getByLabelText('Sector limit (%)').value).toBe('35');
+    expect(screen.getByText('Technology sector: 40% / 35% limit').textContent).toContain('Over limit');
+    expect(screen.getByText('NOVA-X stock: 20% / 25% limit')).toBeTruthy();
+    field('Sector limit (%)', '100.01');
+    expect(screen.getByText(/Enter limits from 0 to 100%/)).toBeTruthy();
+    expect(button('Start').disabled).toBe(true);
+    field('Sector limit (%)', '40');
+    fireEvent.click(screen.getByLabelText('Allow buys: VALE-X'));
+    expect(screen.getByLabelText('Available cash (USD)').value).toBe('4000.00');
+    click('Start');
+    expect(screen.queryByLabelText('Sector limit (%)')).toBeNull();
+    expect(screen.getByText('Locked limits: 25% per stock · 40% per sector.')).toBeTruthy();
+    expect(screen.getByText('10 shares · closing price $200.00')).toBeTruthy();
+  });
+
+  it('blocks both participants on sector fit, then admits the same 64/80 stock at 40%', () => {
+    open();
+    field('Stock search', 'COVE-X');
+    click('Add COVE-X');
+    field('Shares: COVE-X', '18');
+    field('Available cash (USD)', '8069.50');
+    field('Stock search', 'MINT-X');
+    click('Add MINT-X');
+    fireEvent.click(screen.getByLabelText('Watchlist only: MINT-X'));
+    fireEvent.click(screen.getByLabelText('Allow buys: MINT-X'));
+    click('Start');
+    field('Action for MINT-X', 'buy');
+    expect(screen.getByText('Projected stock: 19.81% · Financials sector: 39.12%')).toBeTruthy();
+    expect(screen.getByText('Portfolio Fit: 10/20')).toBeTruthy();
+    expect(button('Confirm & Reveal').disabled).toBe(true);
+    field('Action for MINT-X', 'wait');
+    click('Confirm & Reveal');
+    const pulse = () => within(screen.getByRole('heading', { name: 'Pulse’s locked plan' }).parentElement);
+    expect(pulse().getByText('Wait · no orders')).toBeTruthy();
+    expect(pulse().getByText('Stock score: 64/80')).toBeTruthy();
+    expect(pulse().getByText('Portfolio Fit: 10/20')).toBeTruthy();
+
+    click('Edit Portfolio');
+    field('Sector limit (%)', '40');
+    click('Start');
+    field('Action for MINT-X', 'buy');
+    expect(screen.getByText('Portfolio Fit: 20/20')).toBeTruthy();
+    expect(button('Confirm & Reveal').disabled).toBe(false);
+    click('Confirm & Reveal');
+    expect(pulse().getByText('Buy MINT-X · up to $2,000.00')).toBeTruthy();
+    expect(pulse().getByText('Stock score: 64/80')).toBeTruthy();
   });
 
   it('reveals only after locking, settles the $100 sample gap once, and supports reset and edit', () => {
@@ -162,6 +216,7 @@ describe('public Pulse Challenge', () => {
     open();
     chooseSavedSample();
     await screen.findByRole('heading', { name: 'Plan your first round' });
+    expect(JSON.parse(localStorage.getItem(progressKey)).initial.fitLimits).toEqual({ stockBps: 2500, sectorBps: 3500 });
     field('Action for NOVA-X', 'sell');
     reload();
     expect(screen.getByLabelText('Action for NOVA-X').value).toBe('wait');

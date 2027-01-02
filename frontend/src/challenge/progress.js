@@ -46,7 +46,10 @@ export function serializeProgress(state, id) {
   }));
   return JSON.stringify({
     schema, scenarioVersion: snapshot.dataVersion, id, round,
-    initial: { cashCents: snapshot.cashCents, buyLimitCents: snapshot.buyLimitCents, selections },
+    initial: {
+      cashCents: snapshot.cashCents, buyLimitCents: snapshot.buyLimitCents, selections,
+      ...(snapshot.fitLimits && { fitLimits: snapshot.fitLimits }),
+    },
     history: state.history,
   });
 }
@@ -66,14 +69,15 @@ export function restoreProgress(raw) {
   const saved = JSON.parse(raw);
   requireValid(saved?.schema === schema && saved.scenarioVersion === dataVersion);
   requireValid(typeof saved.id === 'string' && saved.id.length > 0 && saved.id.length <= 100);
-  const { cashCents, buyLimitCents, selections } = saved.initial ?? {};
+  const { cashCents, buyLimitCents, selections, fitLimits } = saved.initial ?? {};
   requireValid(Array.isArray(selections) && selections.length <= stocks.length);
   for (const row of selections) {
     requireValid(row && tickerSet.has(row.symbol) && Number.isSafeInteger(row.shares) && row.shares >= 0
       && typeof row.buyCandidate === 'boolean' && (row.shares === 0 || !row.buyCandidate));
   }
   requireValid(selections.some(row => row.shares > 0));
-  let state = beginProgress(startChallenge(challengeSetup(cashCents, selections)));
+  // Saves made before Step 05 lack limits. Replay them under their original rules.
+  let state = beginProgress(startChallenge(challengeSetup(cashCents, selections, fitLimits)));
   requireValid(state.game.snapshot.buyLimitCents === buyLimitCents);
 
   // Replay through the same engine as live play. Stored balances or fills are never trusted.

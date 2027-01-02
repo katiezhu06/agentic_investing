@@ -7,11 +7,11 @@ const date = calendar[20];
 const dataVersion = 'test';
 
 // Only the final two observations vary. Older closes default to $100.
-function fixture(stocks, cashCents = 100_000) {
+function fixture(stocks, cashCents = 100_000, fitLimits) {
   const bySymbol = {};
   const setup = stocks.map(({
     symbol = 'A-X', shares = 0, buyCandidate = true, close = 10500, previous = 10000,
-    fundamental = 21, technical = 14, market = 7, news = null,
+    fundamental = 21, technical = 14, market = 7, news = null, sector = 'Technology',
   }) => {
     const base = fundamental + technical + market;
     const bars = Object.fromEntries(calendar.map(day => [day, { closeCents: 10000 }]));
@@ -26,9 +26,9 @@ function fixture(stocks, cashCents = 100_000) {
       },
     };
     bySymbol[symbol] = { symbol, bars };
-    return { symbol, shares, buyCandidate, closeCents: close };
+    return { symbol, shares, buyCandidate, closeCents: close, sector };
   });
-  const game = startChallenge({ cashCents, stocks: setup, sessionDates: calendar.slice(20), dataVersion });
+  const game = startChallenge({ cashCents, stocks: setup, sessionDates: calendar.slice(20), dataVersion, fitLimits });
   return { game, data: { calendar: [...calendar], dataVersion, bySymbol } };
 }
 
@@ -87,6 +87,17 @@ describe('Pulse entry checks', () => {
       expect(result.orders).toEqual([]);
       expect(result.reason).toContain('budget');
     }
+  });
+
+  it('keeps the alphabetical tie-break under a sector cap and skips to a different sector', () => {
+    const { game, data } = fixture([
+      { symbol: 'Z-X', fundamental: 24 }, { symbol: 'B-X', fundamental: 24 }, { symbol: 'OTHER-X', sector: 'Energy' },
+    ], 1_000_000, { stockBps: 2500, sectorBps: 3500 });
+    const result = decidePulse(game, data);
+    expect(result.orders).toEqual([{ type: 'buy', symbol: 'B-X' }, { type: 'buy', symbol: 'OTHER-X' }]);
+    expect(result.candidates.find(row => row.symbol === 'Z-X')).toMatchObject({
+      type: 'wait', fit: { score: 10, status: 'blocked' },
+    });
   });
 });
 

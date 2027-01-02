@@ -352,6 +352,28 @@ preferences. An incompatible save can be cleared from the challenge screen.
 If storage is unavailable or another tab changed the save, you can continue
 playing in memory, but those changes will be lost on refresh.
 
+#### Portfolio Fit
+
+New challenges start with a 25% stock limit and a 35% sector limit. You can
+edit both before **Start**. They then apply to both accounts and are saved
+with the challenge if you opt in. Starting positions over a limit are
+highlighted and left as entered. Older saves keep their original rules;
+choose **Edit Portfolio** to start a new round with limits.
+
+A proposed purchase earns 10 points for staying within the stock limit and
+10 for staying within the sector limit. Both checks must pass. This score is
+separate from the stock's research score. Cash is checked separately.
+Fit includes existing holdings and earlier buys, using whole shares at the
+decision close for preview and the opening price for settlement. Same-round
+sells do not free up cash or exposure for buys. Missing valuation or sector
+data prevents buying rather than awarding points.
+
+To try a sector limit, start with 18 shares of COVE-X and $8,069.50 in cash.
+Add MINT-X as a watchlist-only stock and enable buys. At a 35% sector limit,
+MINT-X scores 64/80 on research but just 10/20 on Fit: buying it would take
+Financials exposure to 39.12%. Edit the portfolio and change the sector
+limit to 40%; the same purchase now passes at 20/20.
+
 To inspect the decision rules separately in the terminal:
 
 ```bash

@@ -44,10 +44,32 @@ describe('versioned challenge replay', () => {
     expect(restored.game.visitor.ledger[0].status).toBe('waited');
   });
 
+  it('restores customized limits and recomputes fit for both locked participants', () => {
+    const opening = beginProgress(startChallenge(challengeSetup(806_950, [
+      { symbol: 'COVE-X', shares: 18 }, { symbol: 'MINT-X', shares: 0, buyCandidate: true },
+    ], { stockBps: 2500, sectorBps: 3990 })));
+    const locked = lockProgress(opening, [{ type: 'buy', symbol: 'MINT-X' }]);
+    const record = JSON.parse(save(locked));
+    expect(record.initial.fitLimits).toEqual({ stockBps: 2500, sectorBps: 3990 });
+    expect(restoreProgress(save(locked)).state).toEqual(locked);
+    expect(restoreProgress(save(settleProgress(locked))).state).toEqual(settleProgress(locked));
+    record.initial.fitLimits.sectorBps = 3500;
+    expect(() => restoreProgress(JSON.stringify(record))).toThrow(/sector limit/);
+  });
+
+  it('keeps already locked trades in legacy games without applying new limits retroactively', () => {
+    const legacy = lockProgress(start(), [{ type: 'buy', symbol: 'NOVA-X' }]);
+    expect(JSON.parse(save(legacy)).initial).not.toHaveProperty('fitLimits');
+    const restored = restoreProgress(save(legacy)).state;
+    expect(restored.game.snapshot.fitLimits).toBeUndefined();
+    expect(settleProgress(restored).game.visitor.positions['NOVA-X']).toBe(20);
+  });
+
   it.each([
     ['another schema', record => { record.schema++; }],
     ['another scenario', record => { record.scenarioVersion = 'unknown'; }],
     ['other limits', record => { record.initial.buyLimitCents++; }],
+    ['malformed fit limits', record => { record.initial.fitLimits = { stockBps: 2500, sectorBps: 10_001 }; }],
     ['an impossible balance', record => { record.initial.cashCents = -1; }],
     ['a duplicate holding', record => { record.initial.selections.push(record.initial.selections[0]); }],
     ['an out-of-scope round', record => { record.history.push(record.history[0]); }],
