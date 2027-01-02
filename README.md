@@ -317,7 +317,7 @@ arguments to `-m src.scheduler`, and **Start in** to the repository root.
 For overlapping task instances, choose **Do not start a new instance**. Use
 **Disable** to pause, **Enable** to resume, and **Delete** to remove the task.
 
-### You vs. Pulse — play the first simulated round
+### You vs. Pulse — play five simulated rounds
 
 Pulse is a rules-based agent. It evaluates only the fictional holdings and buy
 candidates you select. The challenge includes 50 fictional stocks across ten
@@ -335,10 +335,12 @@ npm --prefix frontend run preview:demo
 In the demo, choose **Start Challenge** or open `/challenge`. Build a portfolio
 or choose **Try a sample**, verify both starting accounts, then choose **Start**.
 Set your orders, choose **Confirm & Reveal** to lock both plans, and choose
-**Next Day** to see fills and compare the accounts. In the sample, sell
-NOVA-X and leave the other actions on Hold: Pulse waits and ends $100 ahead.
-**Reset round** restores the starting accounts; **Edit Portfolio** returns to
-setup.
+**Next Day** to see the fills. In the sample, sell the first holding and
+leave all other actions on Hold. Pulse waits and leads by $100 at the first
+settlement. Use **Continue to round 2** to plan the next session. Each new
+round starts with Hold selected. The fifth settlement ends the challenge.
+The history groups fills by round, including running cash and Pulse’s reasons.
+**Restart challenge** resets all rounds; **Edit Portfolio** returns to setup.
 
 Play is memory-only by default. To resume on this browser, check **Save progress
 in this browser** before choosing **Start**. The browser keeps your fictional
@@ -347,10 +349,16 @@ order drafts or send the save to a service. Refresh before confirming, after
 revealing, or after settlement to return to the last saved screen without
 duplicating a fill. Clearing site data removes the save.
 
-Confirming **Reset round** removes the save without changing your other site
+Confirming **Restart challenge** removes the save without changing your other site
 preferences. An incompatible save can be cleared from the challenge screen.
 If storage is unavailable or another tab changed the save, you can continue
 playing in memory, but those changes will be lost on refresh.
+
+New saves use schema 2 and require both exposure limits. The storage key stays
+the same to find older games. A schema 1 game with limits can continue for five
+rounds. A pre-limit game finishes its original single round under its old rules;
+choose **Edit Portfolio** to start a new five-round game. Restoring replays
+confirmed actions against the same scenario and checks the phase and round.
 
 #### Portfolio Fit
 
@@ -358,11 +366,13 @@ New challenges start with a 25% stock limit and a 35% sector limit. You can
 edit both before **Start**. They then apply to both accounts and are saved
 with the challenge if you opt in. Starting positions over a limit are
 highlighted and left as entered. Older saves keep their original rules;
-choose **Edit Portfolio** to start a new round with limits.
+choose **Edit Portfolio** to start a new challenge with limits.
 
 A proposed purchase earns 10 points for staying within the stock limit and
 10 for staying within the sector limit. Both checks must pass. This score is
 separate from the stock's research score. Cash is checked separately.
+If a projected weight would round to its limit, the preview shows extra
+decimals or a comparison sign. This does not change the limits.
 Fit includes existing holdings and earlier buys, using whole shares at the
 decision close for preview and the opening price for settlement. Same-round
 sells do not free up cash or exposure for buys. Missing valuation or sector

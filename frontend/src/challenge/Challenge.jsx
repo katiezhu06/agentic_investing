@@ -5,7 +5,7 @@ import { previewOrders, resetChallenge, startChallenge } from './engine.js';
 import { defaultFitLimits, exposure, withinLimit } from './fit.js';
 import { challengeSetup, market, sessionDates, stocks } from './market.js';
 import {
-  beginProgress, lockProgress, newSaveId, readProgress, serializeProgress, settleProgress, writeProgress,
+  beginProgress, lockProgress, nextRound, newSaveId, readProgress, serializeProgress, settleProgress, writeProgress,
 } from './progress.js';
 import './challenge.css';
 
@@ -13,7 +13,18 @@ const sectors = [...new Set(stocks.map(stock => stock.sector))].sort();
 const usd = cents => money(cents / 100, 'USD');
 const signedUsd = cents => money(cents / 100, 'USD', { signDisplay: 'exceptZero' });
 const percent = value => value.toLocaleString('en-US', { maximumFractionDigits: 2 }) + '%';
-const weight = (value, equity) => percent(equity ? value / equity * 100 : 0);
+
+function weight(value, equity, limitBps) {
+  const pct = equity ? value / equity * 100 : 0;
+  const rounded = percent(pct);
+  if (limitBps == null || !equity || rounded !== percent(limitBps / 100)) return rounded;
+  // Show the difference when rounding would make an exposure look exactly at its limit.
+  const over = !withinLimit(value, equity, limitBps);
+  if (!over && withinLimit(equity - value, equity, 10_000 - limitBps)) return rounded;
+  const precise = pct.toLocaleString('en-US', { maximumFractionDigits: 5 }) + '%';
+  return precise === rounded ? (over ? '>' : '<') + rounded : precise;
+}
+
 const emptyGame = { phase: 'setup' };
 const limitForm = (limits = defaultFitLimits) => ({
   stockBps: String(limits.stockBps / 100), sectorBps: String(limits.sectorBps / 100),
@@ -105,8 +116,8 @@ function FitDetail({ fit, showReason = true, label = 'Portfolio Fit' }) {
   }
   return <div className="challenge-fit">
     <p><strong>{label}: {fit.score}/20</strong> · {fit.shares} shares ({usd(fit.value)})</p>
-    <p>Projected stock: {weight(fit.stockValue, fit.equityCents)}
-      {' · '}{fit.sector} sector: {weight(fit.sectorValue, fit.equityCents)}</p>
+    <p>Projected stock: {weight(fit.stockValue, fit.equityCents, fit.limits.stockBps)}
+      {' · '}{fit.sector} sector: {weight(fit.sectorValue, fit.equityCents, fit.limits.sectorBps)}</p>
     {showReason && fit.reason && <p className="challenge-error">{fit.reason}</p>}
   </div>;
 }
@@ -123,7 +134,7 @@ function ExposurePreview({ game }) {
       {[[stockValues, fitLimits.stockBps, 'stock'], [sectorValues, fitLimits.sectorBps, 'sector']]
         .flatMap(([values, limit, type]) => [...values].map(([label, value]) => (
           <li key={`${type}-${label}`}>
-            {label} {type}: {weight(value, equityCents)} / {percent(limit / 100)} limit
+            {label} {type}: {weight(value, equityCents, limit)} / {percent(limit / 100)} limit
             {!withinLimit(value, equityCents, limit) && <strong className="challenge-error"> · Over limit</strong>}
           </li>
         )))}
@@ -314,8 +325,7 @@ function OrderPlanner({ game, actions, setActions, onConfirm }) {
       <section className="challenge-card">
         <h2>Your orders</h2>
         <p>Hold is the default. Sell exits the whole position. Watchlist-only symbols appear here only if you allowed buying.</p>
-        {limits ? <p>Locked limits: {percent(limits.stockBps / 100)} per stock · {percent(limits.sectorBps / 100)} per sector.</p>
-          : <p>This saved challenge uses its original rules, without exposure limits. Edit Portfolio to start with limits.</p>}
+        {limits && <p>Locked limits: {percent(limits.stockBps / 100)} per stock · {percent(limits.sectorBps / 100)} per sector.</p>}
         <ul className="challenge-positions">
           {game.snapshot.tradable.map(symbol => {
             const shares = game.visitor.positions[symbol] ?? 0;
@@ -394,8 +404,8 @@ function RoundResult({ game, session }) {
         <h2>{gap ? `${gap > 0 ? 'Pulse' : 'You'} ahead by ${usd(Math.abs(gap))}` : 'Both accounts finished with the same equity'}</h2>
         <p>Settled on {sessionDate(session.date)}. Fills used the opening price and equity uses the closing price.</p>
         {contributions.length > 0 && <>
-          <h3>What changed the gap?</h3>
-          <p>Each symbol includes its trade cash flows and closing position value. Positive amounts favor Pulse.</p>
+          <h3>What explains the gap so far?</h3>
+          <p>Each stock’s contribution includes all trades so far and its closing value. Positive amounts favor Pulse.</p>
           <ul className="challenge-orders">{contributions.map(({ symbol, value }) =>
             <li key={symbol}><strong>{symbol}</strong> · {signedUsd(value)}</li>)}</ul>
         </>}
@@ -405,14 +415,22 @@ function RoundResult({ game, session }) {
         {[['visitor', 'Your fills'], ['pulse', 'Pulse fills']].map(([key, title]) => (
           <section className="challenge-card" key={key}>
             <h3>{title}</h3>
-            <ul className="challenge-orders">{game[key].ledger.map(fill => (
-              <li key={fill.symbol ?? 'wait'}>
-                {fill.type === 'wait' ? 'Wait · no orders'
-                  : fill.status === 'filled' ? `${fill.type === 'sell' ? 'Sold' : 'Bought'} ${fill.shares} ${fill.symbol} at ${usd(fill.fillCents)}`
-                    : `${fill.symbol} · ${fill.status}: ${fill.reason}`}
-                <FitDetail fit={fill.fit} showReason={false} label="Opening Fit" />
-              </li>
-            ))}</ul>
+            {game.snapshot.sessionDates.slice(1, game.round).map((date, index) => {
+              const fills = game[key].ledger.filter(fill => fill.round === index + 1);
+              return <section key={date}>
+                <h4>Round {index + 1} · {sessionDate(game.snapshot.sessionDates[index])} → {sessionDate(date)}</h4>
+                <ul className="challenge-orders">{fills.map(fill => (
+                  <li key={fill.symbol ?? 'wait'}>
+                    {fill.type === 'wait' ? 'Wait · no orders'
+                      : fill.status === 'filled' ? `${fill.type === 'sell' ? 'Sold' : 'Bought'} ${fill.shares} ${fill.symbol} at ${usd(fill.fillCents)}`
+                        : `${fill.symbol} · ${fill.status}: ${fill.reason}`}
+                    {fill.decisionReason && <p>Pulse’s reason: {fill.decisionReason}</p>}
+                    <p>Cash after order: {usd(fill.cashCents)}</p>
+                    <FitDetail fit={fill.fit} showReason={false} label="Opening Fit" />
+                  </li>
+                ))}</ul>
+              </section>;
+            })}
           </section>
         ))}
       </div>
@@ -433,7 +451,7 @@ export default function Challenge() {
   const pendingWrite = useRef(false);
   const saveId = useRef(storage.restored?.id);
   const heading = useRef(null);
-  const { phase, game, decision, session, error } = state;
+  const { phase, game, decision, session, error, rounds: total } = state;
   useEffect(() => { heading.current.focus(); }, [phase]);
 
   function changeStorage(raw, after) {
@@ -480,29 +498,50 @@ export default function Challenge() {
     }
   }
 
+  function continueChallenge() {
+    if (phase !== 'summary' || pendingWrite.current) return;
+    setActions([]);
+    advance(nextRound(state));
+  }
+
   function restart(kind) {
     const finish = () => {
       setSaveEnabled(false);
       setActions([]);
       setConfirmation(null);
-      setState(kind === 'reset' ? beginProgress(resetChallenge(game.snapshot)) : emptyGame);
+      setState(kind === 'reset' ? beginProgress(resetChallenge(game.snapshot), state.rounds) : emptyGame);
     };
     if ((storage.status === 'ready' || storage.status === 'unavailable') && typeof storage.raw === 'string') {
       changeStorage(null, finish);
     } else finish();
   }
 
+  const settled = phase === 'summary' || phase === 'result';
+  // Settlement advances the engine cursor; a summary still describes the round just played.
+  const round = game && (settled ? game.round - 1 : game.round);
+  const roundTitle = {
+    setup: 'Build My Portfolio',
+    plan: round === 1 ? 'Plan your first round' : `Plan round ${round}`,
+    reveal: 'Both plans are locked',
+    summary: `Round ${round} summary`,
+    result: 'Challenge results',
+  }[phase];
+
   return (
     <div className="challenge">
       <header className="challenge-intro">
         <p className="challenge-kicker">You vs. Pulse · Fictional simulation</p>
-        <h1 ref={heading} tabIndex={-1}>{{
-          setup: 'Build My Portfolio', plan: 'Plan your first round', reveal: 'Both plans are locked', result: 'First round results',
-        }[phase]}</h1>
+        <h1 ref={heading} tabIndex={-1}>{roundTitle}</h1>
+        {game && <p className="challenge-note">
+          Round {round} of {total} · Decision close: {sessionDate(game.snapshot.sessionDates[round - 1])}
+        </p>}
         <p>{phase === 'setup' ? 'Build a portfolio or edit the sample. Pulse, a rules-based agent, starts with an identical copy.'
-          : phase === 'result' ? 'Compare both accounts after one simulated trading session.'
-            : `Decision close: ${sessionDate(game.snapshot.sessionDates[0])}. No future prices are shown before settlement.`}</p>
+          : settled ? (phase === 'result' ? 'All sessions settled. Compare your final accounts.' : 'Compare both accounts before continuing.')
+            : 'No future prices are shown before settlement.'}</p>
       </header>
+      {game && !game.snapshot.fitLimits && <p className="challenge-note">
+        This original one-round game uses its saved rules. Choose Edit Portfolio to start a five-round challenge with limits.
+      </p>}
       {error && <p className="challenge-error" role="alert">{error}</p>}
       {storage.status === 'invalid' && <section className="challenge-card">
         <p role="alert">This browser’s saved challenge is damaged or incompatible. Clear it to start saving again. You can still play without saving.</p>
@@ -552,16 +591,18 @@ export default function Challenge() {
         </div>
         <button type="button" className="challenge-button challenge-primary" disabled={busy || Boolean(confirmation)} onClick={settle}>Next Day</button>
       </div>}
-      {phase === 'result' && <RoundResult game={game} session={session} />}
+      {phase === 'summary' && <button type="button" className="challenge-button challenge-primary"
+        disabled={busy || Boolean(confirmation)} onClick={continueChallenge}>Continue to round {game.round}</button>}
+      {settled && <RoundResult game={game} session={session} />}
       {phase !== 'setup' && !confirmation && <div className="challenge-actions">
-        <button type="button" className="challenge-button" disabled={busy} onClick={() => setConfirmation('reset')}>Reset round</button>
+        <button type="button" className="challenge-button" disabled={busy} onClick={() => setConfirmation('reset')}>Restart challenge</button>
         <button type="button" className="challenge-button" disabled={busy} onClick={() => {
           if (typeof storage.raw === 'string' && storage.status !== 'invalid') setConfirmation('edit');
           else restart('edit');
         }}>Edit Portfolio</button>
       </div>}
       {confirmation && <section className="challenge-card" aria-label="Confirm starting over">
-        <p>{confirmation === 'reset' ? 'Restore the starting accounts?' : 'Return to the portfolio builder?'}
+        <p>{confirmation === 'reset' ? 'Restore the starting accounts and clear all rounds?' : 'Return to the portfolio builder?'}
           {' '}This clears your saved challenge in this browser, if any, but keeps other preferences.</p>
         <div className="challenge-actions">
           <button type="button" className="challenge-button" disabled={busy}

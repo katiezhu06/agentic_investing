@@ -53,7 +53,7 @@ export function evaluateFit({ positions, cashCents, quotes, sectors, limits, sym
   return {
     status: stockPass && sectorPass ? 'pass' : 'blocked',
     score: 10 * (Number(stockPass) + Number(sectorPass)),
-    shares, value, stockValue, sectorValue, sector, equityCents,
+    shares, value, stockValue, sectorValue, sector, equityCents, limits,
     reason: failures.join(' '),
   };
 }

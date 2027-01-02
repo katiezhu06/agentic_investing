@@ -136,6 +136,27 @@ describe('public Pulse Challenge', () => {
     expect(screen.getByText('10 shares · closing price $200.00')).toBeTruthy();
   });
 
+  it.each([
+    ['8069.50', '39.117%', true],
+    ['8067.46', '39.12498%', false],
+  ])('distinguishes rounded sector weights at the 39.12% boundary with cash %s', (cash, projected, allowed) => {
+    open();
+    field('Stock search', 'COVE-X');
+    click('Add COVE-X');
+    field('Shares: COVE-X', '18');
+    field('Available cash (USD)', cash);
+    field('Stock search', 'MINT-X');
+    click('Add MINT-X');
+    fireEvent.click(screen.getByLabelText('Watchlist only: MINT-X'));
+    fireEvent.click(screen.getByLabelText('Allow buys: MINT-X'));
+    field('Sector limit (%)', '39.12');
+    click('Start');
+    field('Action for MINT-X', 'buy');
+    expect(screen.getByText(new RegExp('sector: ' + projected.replace('.', '\\.')))).toBeTruthy();
+    expect(button('Confirm & Reveal').disabled).toBe(!allowed);
+    expect(screen.getByText('Portfolio Fit: ' + (allowed ? '20' : '10') + '/20')).toBeTruthy();
+  });
+
   it('blocks both participants on sector fit, then admits the same 64/80 stock at 40%', () => {
     open();
     field('Stock search', 'COVE-X');
@@ -190,7 +211,7 @@ describe('public Pulse Challenge', () => {
     expect(screen.getByText('+$100.00', { exact: false })).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'You account' })).getByText('$9,900.00')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'Pulse account' })).getByText('$10,000.00')).toBeTruthy();
-    click('Reset round');
+    click('Restart challenge');
     click('Confirm reset');
     expect(screen.getByLabelText('Action for NOVA-X').value).toBe('wait');
     expect(screen.getByText('10 shares · closing price $200.00')).toBeTruthy();
@@ -243,6 +264,37 @@ describe('public Pulse Challenge', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('plays five rounds, refreshes at every transition and stops after the final settlement', async () => {
+    open();
+    chooseSavedSample();
+    for (let round = 1; round <= 5; round++) {
+      const plan = round === 1 ? 'Plan your first round' : 'Plan round ' + round;
+      await screen.findByRole('heading', { name: plan });
+      reload();
+      expect(screen.getByRole('heading', { name: plan })).toBeTruthy();
+      expect(screen.getByLabelText('Action for NOVA-X').value).toBe('wait');
+      if (round === 1) field('Action for NOVA-X', 'sell');
+      click('Confirm & Reveal');
+      await screen.findByRole('heading', { name: 'Both plans are locked' });
+      reload();
+      expect(screen.queryByLabelText('Action for NOVA-X')).toBeNull();
+      click('Next Day');
+      const title = round === 5 ? 'Challenge results' : 'Round ' + round + ' summary';
+      await screen.findByRole('heading', { name: title });
+      reload();
+      expect(screen.getByRole('heading', { name: title })).toBeTruthy();
+      const saved = JSON.parse(localStorage.getItem(progressKey));
+      expect(saved.history).toHaveLength(round);
+      expect(saved.history.every(batch => batch.settled)).toBe(true);
+      expect(screen.getAllByText('Sold 10 NOVA-X at $200.00')).toHaveLength(1);
+      if (round < 5) click('Continue to round ' + (round + 1));
+    }
+    expect(screen.queryByRole('button', { name: /Continue to round/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Next Day' })).toBeNull();
+    expect(screen.getByText(/Round 5 of 5/)).toBeTruthy();
+    expect(fetch).not.toHaveBeenCalled();
+  }, 15_000);
+
   it('cancels reset without changing storage, then clears only the challenge when confirmed', async () => {
     localStorage.setItem('portfolio.symbolSort', 'value');
     localStorage.setItem('unrelated-site-preference', 'keep');
@@ -250,12 +302,12 @@ describe('public Pulse Challenge', () => {
     chooseSavedSample();
     await screen.findByRole('heading', { name: 'Plan your first round' });
     const saved = localStorage.getItem(progressKey);
-    click('Reset round');
+    click('Restart challenge');
     click('Cancel');
     expect(localStorage.getItem(progressKey)).toBe(saved);
-    click('Reset round');
+    click('Restart challenge');
     click('Confirm reset');
-    await screen.findByRole('button', { name: 'Reset round' });
+    await screen.findByRole('button', { name: 'Restart challenge' });
     expect(localStorage.getItem(progressKey)).toBeNull();
     expect(localStorage.getItem('portfolio.symbolSort')).toBe('value');
     expect(localStorage.getItem('unrelated-site-preference')).toBe('keep');
@@ -302,7 +354,7 @@ describe('public Pulse Challenge', () => {
     expect(localStorage.getItem(progressKey)).toBe(previous);
     click('Next Day');
     expect(screen.getByRole('heading', { name: 'Pulse ahead by $100.00' })).toBeTruthy();
-    click('Reset round');
+    click('Restart challenge');
     click('Confirm reset');
     await screen.findByRole('heading', { name: 'Plan your first round' });
     expect(localStorage.getItem(progressKey)).toBeNull();
@@ -325,7 +377,7 @@ describe('public Pulse Challenge', () => {
     open();
     chooseSavedSample();
     await screen.findByRole('heading', { name: 'Plan your first round' });
-    click('Reset round');
+    click('Restart challenge');
     const newer = JSON.stringify({ ...JSON.parse(localStorage.getItem(progressKey)), id: 'another-tab' });
     localStorage.setItem(progressKey, newer);
     click('Confirm reset');
