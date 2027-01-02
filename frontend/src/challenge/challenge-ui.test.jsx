@@ -303,7 +303,11 @@ describe('public Pulse Challenge', () => {
       reload();
       expect(screen.getByRole('heading', { name: plan })).toBeTruthy();
       expect(screen.getByLabelText('Action for AAPL').value).toBe('wait');
-      if (round === 1) field('Action for AAPL', 'sell');
+      if (round === 1) {
+        expect(screen.getByText(/Fundamentals 23\/30 · Technicals 13\/20 · Market 7\/10 · News 10\/20/)).toBeTruthy();
+        expect(screen.getByText(/Fundamentals 20\/30 · Technicals 14\/20 · Market 7\/10 · News unavailable/)).toBeTruthy();
+        field('Action for AAPL', 'sell');
+      }
       click('Confirm & Reveal');
       await screen.findByRole('heading', { name: 'Both plans are locked' });
       reload();
