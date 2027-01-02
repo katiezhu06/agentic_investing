@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { money, sessionDate } from '../format.js';
-import { sessionStockScore, stockScoreLabel } from './decision.js';
+import { sessionStockScore, stockScoreBreakdown, stockScoreLabel } from './decision.js';
 import { previewOrders, resetChallenge, startChallenge } from './engine.js';
 import { defaultFitLimits, exposure, withinLimit } from './fit.js';
 import StockLogo from '../StockLogo.jsx';
@@ -365,13 +365,14 @@ function OrderPlanner({ game, actions, setActions, onConfirm }) {
         <ul className="challenge-positions">
           {game.snapshot.tradable.map(symbol => {
             const shares = game.visitor.positions[symbol] ?? 0;
+            const score = sessionStockScore(scenario.bySymbol[symbol], decisionDate);
+            const breakdown = stockScoreBreakdown(score);
             return (
               <li key={symbol}>
                 <strong><StockLogo symbol={symbol} />{symbol} · {scenario.bySymbol[symbol].name}</strong>
                 <p>{shares} shares · closing price {usd((game.closeCents ?? game.snapshot.closeCents)[symbol])}</p>
-                {limits && <p>{scenario.bySymbol[symbol].sector} · Stock score: {
-                  stockScoreLabel(sessionStockScore(scenario.bySymbol[symbol], decisionDate))
-                }</p>}
+                <p>{scenario.bySymbol[symbol].sector} · Stock score: {stockScoreLabel(score)}</p>
+                {breakdown && <p className="challenge-note">{breakdown}</p>}
                 <label>Action for {symbol}
                   <select value={actions.find(action => action.symbol === symbol)?.type ?? 'wait'}
                     onChange={event => changeOrder(symbol, event.target.value)}>

@@ -49,6 +49,12 @@ export function stockScoreLabel(score) {
   return score.news === null ? `Unavailable /80 (base ${score.total}/60; no news)` : score.label;
 }
 
+export function stockScoreBreakdown(score) {
+  if (!score || score.error) return null;
+  const news = score.news === null ? 'News unavailable' : `News ${score.news}/20`;
+  return `Fundamentals ${score.fundamental}/30 · Technicals ${score.technical}/20 · Market ${score.market}/10 · ${news}`;
+}
+
 export function sessionStockScore(stock, date) {
   return readScore(stock?.bars?.[date]?.score, stock?.symbol, date);
 }
