@@ -3,12 +3,14 @@ import { money, sessionDate } from '../format.js';
 import { sessionStockScore, stockScoreLabel } from './decision.js';
 import { previewOrders, resetChallenge, startChallenge } from './engine.js';
 import { defaultFitLimits, exposure, withinLimit } from './fit.js';
-import { challengeSetup, market, sessionDates, stocks } from './market.js';
+import StockLogo from '../StockLogo.jsx';
+import { challengeSetup, market, marketFor, sessionDates, stocks } from './market.js';
 import {
   beginProgress, lockProgress, nextRound, newSaveId, readProgress, serializeProgress, settleProgress, writeProgress,
 } from './progress.js';
 import './challenge.css';
 
+const pageSize = 20;
 const sectors = [...new Set(stocks.map(stock => stock.sector))].sort();
 const usd = cents => money(cents / 100, 'USD');
 const signedUsd = cents => money(cents / 100, 'USD', { signDisplay: 'exceptZero' });
@@ -95,7 +97,7 @@ function AccountComparison({ game, closes, opening = false }) {
                 const value = shares * closes[symbol];
                 return (
                   <li key={symbol}>
-                    <strong>{symbol}</strong>
+                    <strong><StockLogo symbol={symbol} />{symbol}</strong>
                     <span>{shares ? `${shares} shares` : 'Watchlist · 0 shares'} × {usd(closes[symbol])}</span>
                     <span>{usd(value)} · {weight(value, account.equityCents)}</span>
                   </li>
@@ -146,10 +148,23 @@ function ExposurePreview({ game }) {
 function PortfolioSetup({ rows, cash, limitInputs, setRows, setCash, setLimitInputs, onStart, saveChoice }) {
   const [query, setQuery] = useState('');
   const [sector, setSector] = useState('');
+  const [universe, setUniverse] = useState('');
+  const [visible, setVisible] = useState(pageSize);
+  const list = useRef(null);
+
+  function filter(setter, value) {
+    setter(value);
+    setVisible(pageSize);
+    if (list.current) list.current.scrollTop = 0;
+  }
+
   const selected = new Set(rows.map(row => row.symbol));
   const search = query.trim().toLowerCase();
-  const matches = stocks.filter(stock => (!sector || stock.sector === sector)
-    && `${stock.symbol} ${stock.name}`.toLowerCase().includes(search));
+  const matches = stocks.filter(stock => (!universe || stock[universe]) && (!sector || stock.sector === sector)
+    && `${stock.symbol} ${stock.name} ${stock.aliases}`.toLowerCase().includes(search));
+  // A short ticker such as V or T should come before matches inside company names.
+  const exact = matches.findIndex(stock => stock.symbol.toLowerCase() === search);
+  if (exact > 0) matches.unshift(...matches.splice(exact, 1));
   const fitLimits = {
     stockBps: readLimit(limitInputs.stockBps), sectorBps: readLimit(limitInputs.sectorBps),
   };
@@ -162,8 +177,8 @@ function PortfolioSetup({ rows, cash, limitInputs, setRows, setCash, setLimitInp
   function loadSample() {
     setCash('4000.00');
     setRows([
-      { symbol: 'NOVA-X', shares: '10' }, { symbol: 'ARC-X', shares: '20' },
-      { symbol: 'LUMA-X', shares: '40' }, { symbol: 'VALE-X', shares: '0', watch: true },
+      { symbol: 'AAPL', shares: '10' }, { symbol: 'MSFT', shares: '20' },
+      { symbol: 'XOM', shares: '40' }, { symbol: 'CAT', shares: '0', watch: true },
     ]);
   }
 
@@ -171,24 +186,34 @@ function PortfolioSetup({ rows, cash, limitInputs, setRows, setCash, setLimitInp
     <>
       <div className="challenge-pair">
         <section className="challenge-card" aria-labelledby="challenge-catalog">
-          <h2 id="challenge-catalog">Find fictional stocks</h2>
+          <h2 id="challenge-catalog">Choose stocks</h2>
+          <div className="catalog-filters" role="group" aria-label="Stock universe">
+            {[['', 'All'], ['qqq', 'QQQ'], ['sp500', 'S&P 500']].map(([key, label]) => (
+              <button type="button" key={key} aria-pressed={universe === key}
+                onClick={() => filter(setUniverse, key)}>{label}</button>
+            ))}
+          </div>
           <div className="challenge-fields">
             <label>Stock search
-              <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Ticker or company" />
+              <input type="search" value={query} onChange={event => filter(setQuery, event.target.value)} placeholder="AAPL, Google…" />
             </label>
             <label>Sector
-              <select value={sector} onChange={event => setSector(event.target.value)}>
+              <select value={sector} onChange={event => filter(setSector, event.target.value)}>
                 <option value="">All sectors</option>
                 {sectors.map(name => <option key={name}>{name}</option>)}
               </select>
             </label>
           </div>
-          <p role="status">{matches.length} of {stocks.length} fictional stocks</p>
+          <p role="status">{matches.length} of {stocks.length} stocks</p>
           {matches.length ? (
-            <ul className="challenge-catalog" aria-label="Matching stocks">
-              {matches.map(stock => (
+            <ul ref={list} className="challenge-catalog" aria-label="Matching stocks">
+              {matches.slice(0, visible).map(stock => (
                 <li key={stock.symbol}>
-                  <span><strong>{stock.symbol}</strong> · {stock.name}<br /><small>{stock.sector}</small></span>
+                  <StockLogo symbol={stock.symbol} />
+                  <span className="catalog-identity">
+                    <strong>{stock.symbol}</strong> {stock.name}
+                    <small>{stock.sector}</small>
+                  </span>
                   <button type="button" className="challenge-button" aria-label={`Add ${stock.symbol}`}
                     disabled={selected.has(stock.symbol)} onClick={() => setRows(old =>
                       old.some(row => row.symbol === stock.symbol) ? old : [...old, { symbol: stock.symbol, shares: '1' }])}>
@@ -196,8 +221,17 @@ function PortfolioSetup({ rows, cash, limitInputs, setRows, setCash, setLimitInp
                   </button>
                 </li>
               ))}
+              {visible < matches.length && <li className="catalog-more">
+                <button type="button" className="challenge-button" onClick={() => setVisible(count => count + pageSize)}>
+                  Show more ({matches.length - visible} left)
+                </button>
+              </li>}
             </ul>
-          ) : <p>No matches. Try another ticker, company, or sector.</p>}
+          ) : <p>No matches. <button type="button" className="challenge-button" onClick={() => {
+            filter(setQuery, '');
+            setSector('');
+            setUniverse('');
+          }}>Clear filters</button></p>}
         </section>
         <section className="challenge-card" aria-labelledby="challenge-holdings">
           <div className="challenge-heading">
@@ -230,7 +264,7 @@ function PortfolioSetup({ rows, cash, limitInputs, setRows, setCash, setLimitInp
               return (
                 <li key={row.symbol}>
                   <div className="challenge-heading">
-                    <span><strong>{row.symbol}</strong> · {market.bySymbol[row.symbol].sector}</span>
+                    <span><strong><StockLogo symbol={row.symbol} />{row.symbol}</strong> · {market.bySymbol[row.symbol].name}</span>
                     <button type="button" className="challenge-button" aria-label={`Remove ${row.symbol}`}
                       onClick={() => setRows(old => old.filter(item => item.symbol !== row.symbol))}>Remove</button>
                   </div>
@@ -282,6 +316,7 @@ function OrderList({ orders }) {
     <ol className="challenge-orders">
       {orders.map(({ type, symbol, budgetCents, fit }) => (
         <li key={symbol}>
+          <StockLogo symbol={symbol} />
           {type === 'buy' ? `Buy ${symbol} · up to ${usd(budgetCents)}` : `Sell all ${symbol} shares`}
           <FitDetail fit={fit} />
         </li>
@@ -296,6 +331,7 @@ function OrderPlanner({ game, actions, setActions, onConfirm }) {
   const unfunded = buys.filter(order => order.budgetCents === 0);
   const blocked = buys.filter(order => order.budgetCents && order.fit && order.fit.status !== 'pass');
   const limits = game.snapshot.fitLimits;
+  const scenario = marketFor(game.snapshot.dataVersion);
   const decisionDate = game.snapshot.sessionDates[game.round - 1];
 
   function changeOrder(symbol, type) {
@@ -331,10 +367,10 @@ function OrderPlanner({ game, actions, setActions, onConfirm }) {
             const shares = game.visitor.positions[symbol] ?? 0;
             return (
               <li key={symbol}>
-                <strong>{symbol}</strong>
+                <strong><StockLogo symbol={symbol} />{symbol} · {scenario.bySymbol[symbol].name}</strong>
                 <p>{shares} shares · closing price {usd((game.closeCents ?? game.snapshot.closeCents)[symbol])}</p>
-                {limits && <p>{market.bySymbol[symbol].sector} · Stock score: {
-                  stockScoreLabel(sessionStockScore(market.bySymbol[symbol], decisionDate))
+                {limits && <p>{scenario.bySymbol[symbol].sector} · Stock score: {
+                  stockScoreLabel(sessionStockScore(scenario.bySymbol[symbol], decisionDate))
                 }</p>}
                 <label>Action for {symbol}
                   <select value={actions.find(action => action.symbol === symbol)?.type ?? 'wait'}
@@ -360,7 +396,7 @@ function OrderPlanner({ game, actions, setActions, onConfirm }) {
             <ol className="challenge-orders">
               {buys.map(({ symbol, budgetCents, fit }, index) => (
                 <li key={symbol}>
-                  <strong>{symbol}</strong> · {fit && fit.status !== 'pass' ? 'Not reserved' : `${usd(budgetCents)} reserved`}
+                  <strong><StockLogo symbol={symbol} />{symbol}</strong> · {fit && fit.status !== 'pass' ? 'Not reserved' : `${usd(budgetCents)} reserved`}
                   <FitDetail fit={fit} />
                   <div className="challenge-actions">
                     <button type="button" className="challenge-button" disabled={index === 0} onClick={() => moveBuy(symbol, -1)}
@@ -407,7 +443,7 @@ function RoundResult({ game, session }) {
           <h3>What explains the gap so far?</h3>
           <p>Each stock’s contribution includes all trades so far and its closing value. Positive amounts favor Pulse.</p>
           <ul className="challenge-orders">{contributions.map(({ symbol, value }) =>
-            <li key={symbol}><strong>{symbol}</strong> · {signedUsd(value)}</li>)}</ul>
+            <li key={symbol}><strong><StockLogo symbol={symbol} />{symbol}</strong> · {signedUsd(value)}</li>)}</ul>
         </>}
       </section>
       <AccountComparison game={game} closes={session.closeCents} />
@@ -421,6 +457,7 @@ function RoundResult({ game, session }) {
                 <h4>Round {index + 1} · {sessionDate(game.snapshot.sessionDates[index])} → {sessionDate(date)}</h4>
                 <ul className="challenge-orders">{fills.map(fill => (
                   <li key={fill.symbol ?? 'wait'}>
+                    <StockLogo symbol={fill.symbol} />
                     {fill.type === 'wait' ? 'Wait · no orders'
                       : fill.status === 'filled' ? `${fill.type === 'sell' ? 'Sold' : 'Bought'} ${fill.shares} ${fill.symbol} at ${usd(fill.fillCents)}`
                         : `${fill.symbol} · ${fill.status}: ${fill.reason}`}
@@ -509,6 +546,7 @@ export default function Challenge() {
       setSaveEnabled(false);
       setActions([]);
       setConfirmation(null);
+      if (kind === 'edit' && game.snapshot.dataVersion !== market.dataVersion) setRows([]);
       setState(kind === 'reset' ? beginProgress(resetChallenge(game.snapshot), state.rounds) : emptyGame);
     };
     if ((storage.status === 'ready' || storage.status === 'unavailable') && typeof storage.raw === 'string') {
@@ -530,15 +568,19 @@ export default function Challenge() {
   return (
     <div className="challenge">
       <header className="challenge-intro">
-        <p className="challenge-kicker">You vs. Pulse · Fictional simulation</p>
+        <p className="challenge-kicker">You vs. Pulse · Simulation</p>
         <h1 ref={heading} tabIndex={-1}>{roundTitle}</h1>
         {game && <p className="challenge-note">
           Round {round} of {total} · Decision close: {sessionDate(game.snapshot.sessionDates[round - 1])}
         </p>}
-        <p>{phase === 'setup' ? 'Build a portfolio or edit the sample. Pulse, a rules-based agent, starts with an identical copy.'
+        <p>{phase === 'setup' ? 'Pick stocks or try the sample. You and Pulse start with the same portfolio.'
           : settled ? (phase === 'result' ? 'All sessions settled. Compare your final accounts.' : 'Compare both accounts before continuing.')
             : 'No future prices are shown before settlement.'}</p>
+        <p className="challenge-note">All prices, scores and trades are simulated.</p>
       </header>
+      {game && game.snapshot.dataVersion !== market.dataVersion && <p className="challenge-note">
+        You’re playing a saved game with fictional companies. Edit Portfolio clears these holdings and opens the new catalog.
+      </p>}
       {game && !game.snapshot.fitLimits && <p className="challenge-note">
         This original one-round game uses its saved rules. Choose Edit Portfolio to start a five-round challenge with limits.
       </p>}
@@ -583,7 +625,7 @@ export default function Challenge() {
             <p>{decision.reason}</p>
             <ul className="challenge-orders">{decision.candidates.map(item =>
               <li key={item.symbol}>
-                <strong>{item.symbol}</strong> · {item.reason}
+                <strong><StockLogo symbol={item.symbol} />{item.symbol}</strong> · {item.reason}
                 {game.snapshot.fitLimits && <p>Stock score: {stockScoreLabel(item.score)}</p>}
                 <FitDetail fit={item.fit} showReason={false} />
               </li>)}</ul>

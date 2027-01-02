@@ -122,16 +122,16 @@ describe('portfolio fit for both participants', () => {
     expect(previewOrders(next, 'pulse', [sold('A')]).orders).toHaveLength(1);
   });
 
-  it('keeps the existing Pulse score while a 35% cap blocks MINT-X and 40% allows it', () => {
+  it('keeps the existing Pulse score while a 35% cap blocks V and 40% allows it', () => {
     const run = sectorBps => decidePulse(startChallenge(challengeSetup(806_950, [
-      { symbol: 'COVE-X', shares: 18 }, { symbol: 'MINT-X', shares: 0, buyCandidate: true },
+      { symbol: 'JPM', shares: 18 }, { symbol: 'V', shares: 0, buyCandidate: true },
     ], { ...defaultFitLimits, sectorBps })), market);
     const blocked = run(3500);
     const allowed = run(4000);
-    const mint = decision => decision.candidates.find(row => row.symbol === 'MINT-X');
+    const mint = decision => decision.candidates.find(row => row.symbol === 'V');
     expect(blocked.orders).toEqual([]);
     expect(mint(blocked)).toMatchObject({ score: { label: '64/80' }, fit: { score: 10, status: 'blocked' } });
-    expect(allowed.orders).toEqual([bought('MINT-X')]);
+    expect(allowed.orders).toEqual([bought('V')]);
     expect(mint(allowed)).toMatchObject({ score: { label: '64/80' }, fit: { score: 20, status: 'pass' } });
   });
 });

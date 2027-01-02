@@ -28,7 +28,7 @@ afterEach(() => {
 
 it('opens safety information in either language and keeps the chart interactive', () => {
   openPage();
-  expect(screen.getByText('Fictional data only.')).toBeTruthy();
+  expect(screen.getByText('Simulated prices and scores.')).toBeTruthy();
   fireEvent.click(screen.getAllByText('Privacy & security')[0]);
   fireEvent.click(screen.getByText('中文'));
   expect(screen.getByText(/Robinhood 密码/)).toBeTruthy();
@@ -64,7 +64,7 @@ it('keeps sample comparisons consistent and rejects arbitrary private run IDs', 
   expect(run.scores[0].comparison.change).toBe(3);
   expect(run.scores[0].comparison.base_score).toBe(45);
   expect(overview.rows[0].base).toBe(48);
-  expect(sampleResponse('/api/runs?days=7&q=nova-x').runs).toHaveLength(3);
+  expect(sampleResponse('/api/runs?days=7&q=aapl').runs).toHaveLength(3);
   expect(() => sampleResponse('/api/runs/999')).toThrow();
 });
 

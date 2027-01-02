@@ -1,14 +1,13 @@
 import { validFitLimits } from './fit.js';
 import { decidePulse } from './decision.js';
 import { settleRound, startChallenge, submitDecision } from './engine.js';
-import { challengeSetup, dataVersion, market, nextSession, sessionDates, stocks } from './market.js';
+import { challengeSetup, marketFor, nextSession, sessionDates } from './market.js';
 
 export const progressKey = 'kandy-pulse:challenge:v1';
 // Keep the storage key stable so single-round saves are still discoverable.
 const schema = 2;
 export const roundLimit = sessionDates.length - 1;
 
-const tickerSet = new Set(stocks.map(stock => stock.symbol));
 const orderChoices = orders => orders.map(({ type, symbol }) => ({ type, symbol }));
 
 export function beginProgress(game, rounds = roundLimit) {
@@ -21,7 +20,7 @@ export function lockProgress(state, actions) {
   }
   const { game, history } = state;
   const visitor = submitDecision(game, game.round, 'visitor', actions);
-  const decision = decidePulse(visitor, market);
+  const decision = decidePulse(visitor, marketFor(game.snapshot.dataVersion));
   const locked = submitDecision(visitor, game.round, 'pulse', decision.orders);
   const batch = {
     visitor: orderChoices(locked.visitor.pending.orders),
@@ -85,8 +84,8 @@ function requireValid(condition) {
   if (!condition) throw new Error('Invalid challenge save');
 }
 
-function validateOrders(orders) {
-  requireValid(Array.isArray(orders) && orders.length <= stocks.length);
+function validateOrders(orders, tickerSet) {
+  requireValid(Array.isArray(orders) && orders.length <= tickerSet.size);
   for (const order of orders) {
     requireValid(order && (order.type === 'buy' || order.type === 'sell') && tickerSet.has(order.symbol));
   }
@@ -94,7 +93,9 @@ function validateOrders(orders) {
 
 export function restoreProgress(raw) {
   const saved = JSON.parse(raw);
-  requireValid((saved?.schema === 1 || saved?.schema === schema) && saved.scenarioVersion === dataVersion);
+  requireValid(saved?.schema === 1 || saved?.schema === schema);
+  const scenario = marketFor(saved.scenarioVersion);
+  const tickerSet = new Set(Object.keys(scenario.bySymbol));
   requireValid(typeof saved.id === 'string' && saved.id.length > 0 && saved.id.length <= 100);
   const { cashCents, buyLimitCents, selections, fitLimits } = saved.initial ?? {};
   // Both Step 04 and Step 05 used schema 1. Only Step 04 legitimately omitted limits.
@@ -102,13 +103,13 @@ export function restoreProgress(raw) {
   const legacy = oldFormat && !Object.hasOwn(saved.initial ?? {}, 'fitLimits');
   requireValid(legacy || validFitLimits(fitLimits));
   if (oldFormat) requireValid(!Object.hasOwn(saved, 'phase'));
-  requireValid(Array.isArray(selections) && selections.length <= stocks.length);
+  requireValid(Array.isArray(selections) && selections.length <= tickerSet.size);
   for (const row of selections) {
     requireValid(row && tickerSet.has(row.symbol) && Number.isSafeInteger(row.shares) && row.shares >= 0
       && typeof row.buyCandidate === 'boolean' && (row.shares === 0 || !row.buyCandidate));
   }
   requireValid(selections.some(row => row.shares > 0));
-  const opening = startChallenge(challengeSetup(cashCents, selections, fitLimits));
+  const opening = startChallenge(challengeSetup(cashCents, selections, fitLimits, scenario));
   let state = beginProgress(opening, legacy ? 1 : roundLimit);
   requireValid(state.game.snapshot.buyLimitCents === buyLimitCents);
 
@@ -116,8 +117,8 @@ export function restoreProgress(raw) {
   requireValid(Array.isArray(saved.history) && saved.history.length <= (oldFormat ? 1 : roundLimit));
   for (const batch of saved.history) {
     requireValid(typeof batch?.settled === 'boolean');
-    validateOrders(batch.visitor);
-    validateOrders(batch.pulse);
+    validateOrders(batch.visitor, tickerSet);
+    validateOrders(batch.pulse, tickerSet);
     if (state.phase === 'summary') state = nextRound(state);
     state = lockProgress(state, batch.visitor);
     const pulse = state.history.at(-1).pulse;

@@ -3,14 +3,14 @@ import { previewOrders, startChallenge } from './engine.js';
 import { decidePulse } from './decision.js';
 import { challengeSetup, market, stocks } from './market.js';
 
-console.log('Pulse · rules-based agent · fictional stocks · $4,000 simulated cash');
+console.log('Pulse · rules-based agent · simulated prices · $4,000 simulated cash');
 const requested = process.argv.slice(2);
 if (requested[0] === '--list') {
   console.table(stocks.map(({ symbol, name, sector }) => ({ symbol, name, sector })));
 } else {
   const portfolios = requested.length ? [requested] : [
-    ['HEAL-X'], ['TIDE-X:0'], ['CHIP-X'], ['NOVA-X:10', 'ARC-X:20', 'LUMA-X:40'],
-    ['CHIP-X', 'KITE-X', 'SOLR-X', 'HEAL-X:0', 'MINT-X:0'],
+    ['JNJ'], ['COP:0'], ['NVDA'], ['AAPL:10', 'MSFT:20', 'XOM:40'],
+    ['NVDA', 'AVGO', 'CVX', 'JNJ:0', 'V:0'],
   ];
   for (const portfolio of portfolios) {
     const selections = portfolio.map(item => {

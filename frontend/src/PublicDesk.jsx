@@ -9,6 +9,7 @@ import { Today } from './research.jsx';
 import { money, sessionDate } from './format.js';
 import { overview, sampleDate, samples } from './demo.js';
 import { ContactBox, supportEmail } from './ContactBox.jsx';
+import StockLogo from './StockLogo.jsx';
 import Challenge from './challenge/Challenge.jsx';
 import './public-desk.css';
 
@@ -196,7 +197,7 @@ function Overview({ install, installed }) {
     <>
       <div className="desk-title desk-between">
         <h1>Overview</h1>
-        <span>Fictional session · {sessionDate(sampleDate)}</span>
+        <span>Simulated session · {sessionDate(sampleDate)}</span>
       </div>
       <div className="desk-title">
         <Link className="challenge-link" to="/challenge">Start Challenge <ArrowRight size={17} aria-hidden="true" /></Link>
@@ -228,9 +229,9 @@ function Overview({ install, installed }) {
         <div className="desk-between"><h2>Watchlist</h2><Link to="/analysis">Explore scores <ArrowRight size={17} /></Link></div>
         <p className="desk-method">Base scores combine fundamentals (30), technicals (20) and market conditions (10). Change is measured in points since the previous sample run.</p>
         <div className="desk-stock desk-labels"><span>Company</span><span>Quote · USD</span><span>Base score</span><span>Base change</span></div>
-        {overview.rows.filter(row => row.watched).map((row, i) => (
+        {overview.rows.filter(row => row.watched).map(row => (
           <Link className="desk-stock" key={row.symbol} to={'/analysis#' + row.symbol}>
-            <span><b className={'desk-symbol s' + i}>{row.name[0]}</b><span><strong>{row.symbol}</strong><small>{row.name}</small></span></span>
+            <span><StockLogo symbol={row.symbol} /><span><strong>{row.symbol}</strong><small>{row.name}</small></span></span>
             <span>{money(row.price, 'USD')}</span>
             <span>{row.base == null ? (row.scored ? 'Incomplete' : 'Skipped') : <><strong>{row.base}</strong> /60</>}</span>
             <span>{row.change == null ? '—' : signedPoints(row.change)} <ChevronRight size={16} /></span>
@@ -288,7 +289,7 @@ function PublicDesk() {
       <main className="desk-wrap" id="demo-main" tabIndex={-1}>
         {notice && <section className="desk-notice" aria-label="Safety notice">
           <ShieldCheck size={21} />
-          <p><strong>Fictional data only.</strong> No broker connection or trading. Never share passwords or verification codes.
+          <p><strong>Simulated prices and scores.</strong> No broker connection or trading. Never share passwords or verification codes.
             {' '}<button onClick={() => open('privacy')}>Privacy & security</button></p>
           <button aria-label="Dismiss safety notice" onClick={() => setNotice(false)}><X size={17} /></button>
         </section>}

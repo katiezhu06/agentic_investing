@@ -1,3 +1,4 @@
+import { TickerIcon } from './StockLogo.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, CalendarDays, ChevronDown, ClipboardList, LineChart } from 'lucide-react';
 import { useApi } from './api.js';
@@ -86,7 +87,7 @@ function ScoreCard({ score, session }) {
     <details ref={card} className="score-card">
       <summary>
         <span className="ticker-cell">
-          <span className="ticker-icon" aria-hidden="true">{symbol.slice(0, 1)}</span>
+          <TickerIcon symbol={symbol} />
           <strong>{symbol}</strong>
         </span>
         <span className="score-card-results">
@@ -240,7 +241,7 @@ export function RunContent({ run, link = false }) {
             {!hasRange && unscored.map((symbol) => (
               <div className="unscored-record" key={symbol}>
                 <span className="ticker-cell">
-                  <span className="ticker-icon" aria-hidden="true">{symbol.slice(0, 1)}</span>
+                  <TickerIcon symbol={symbol} />
                   <span><strong>{symbol}</strong><span className="company">{run.skipped?.[symbol] ?? (run.status === 'running' ? 'Waiting for results' : 'No reason recorded')}</span></span>
                 </span>
                 <Suggestion label={run.status === 'success' ? 'Insufficient data' : run.status === 'running' ? 'Pending' : 'Not scored'} />

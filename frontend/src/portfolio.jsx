@@ -1,3 +1,4 @@
+import { TickerIcon } from './StockLogo.jsx';
 import { useId, useState, useSyncExternalStore } from 'react';
 import { Activity, ChevronDown, CircleAlert, Info, Layers3, Search, TrendingDown, TrendingUp } from 'lucide-react';
 import { useApi } from './api.js';
@@ -312,7 +313,7 @@ function Symbols({ rows, date, status, holdingsAvailable }) {
               {visible.map((row) => (
                 <tr key={row.symbol}>
                   <th scope="row">
-                    <span className="ticker-cell"><span className="ticker-icon" aria-hidden="true">{row.symbol.slice(0, 1)}</span>
+                    <span className="ticker-cell"><TickerIcon symbol={row.symbol} />
                       <span><strong>{row.symbol}</strong><span className="company">{row.name || 'Name unavailable'}</span></span>
                     </span>
                   </th>

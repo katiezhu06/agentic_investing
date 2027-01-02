@@ -1,19 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import { startChallenge } from './engine.js';
 import { defaultFitLimits } from './fit.js';
-import { challengeSetup } from './market.js';
+import { challengeSetup, marketFor } from './market.js';
 import {
   beginProgress, lockProgress, nextRound, restoreProgress, roundLimit, serializeProgress, settleProgress,
 } from './progress.js';
 
 const start = (limits = defaultFitLimits) => beginProgress(startChallenge(challengeSetup(400000, [
-  { symbol: 'NOVA-X', shares: 10 }, { symbol: 'ARC-X', shares: 20 },
-  { symbol: 'LUMA-X', shares: 40 }, { symbol: 'VALE-X', shares: 0 },
+  { symbol: 'AAPL', shares: 10 }, { symbol: 'MSFT', shares: 20 },
+  { symbol: 'XOM', shares: 40 }, { symbol: 'CAT', shares: 0 },
 ], limits)));
 const save = state => serializeProgress(state, 'test-save');
-const sale = [{ type: 'sell', symbol: 'NOVA-X' }];
+const sale = [{ type: 'sell', symbol: 'AAPL' }];
 
 describe('versioned challenge replay', () => {
+  it('resumes original fictional games without accepting a mixture of the two catalogs', () => {
+    const original = marketFor('fictional-50-v1');
+    const initial = startChallenge(challengeSetup(400000, [
+      { symbol: 'NOVA-X', shares: 10 },
+    ], defaultFitLimits, original));
+    const locked = lockProgress(beginProgress(initial), []);
+    const restored = restoreProgress(save(locked)).state;
+    expect(settleProgress(restored)).toEqual(settleProgress(locked));
+    const mixed = JSON.parse(save(locked));
+    mixed.initial.selections[0].symbol = 'AAPL';
+    expect(() => restoreProgress(JSON.stringify(mixed))).toThrow();
+  });
+
   it('replays the plan, reveal, and result without trusting saved balances or fills', () => {
     const opening = start();
     const revealed = lockProgress(opening, sale);
@@ -21,7 +34,7 @@ describe('versioned challenge replay', () => {
     for (const stage of [opening, revealed, settled]) {
       const saved = JSON.parse(save(stage));
       expect(saved.initial.buyLimitCents).toBe(200000);
-      expect(saved.initial.selections.at(-1)).toEqual({ symbol: 'VALE-X', shares: 0, buyCandidate: false });
+      expect(saved.initial.selections.at(-1)).toEqual({ symbol: 'CAT', shares: 0, buyCandidate: false });
       expect(saved).not.toHaveProperty('game');
       saved.game = { visitor: { cashCents: 0, ledger: [] } };
       expect(restoreProgress(JSON.stringify(saved)).state).toEqual(stage);
@@ -33,10 +46,10 @@ describe('versioned challenge replay', () => {
 
   it('keeps order priority and treats a settled empty batch as a round, not as lack of history', () => {
     const ordered = lockProgress(start({ stockBps: 10000, sectorBps: 10000 }), [
-      { type: 'buy', symbol: 'ARC-X' }, { type: 'buy', symbol: 'NOVA-X' },
+      { type: 'buy', symbol: 'MSFT' }, { type: 'buy', symbol: 'AAPL' },
     ]);
     expect(restoreProgress(save(ordered)).state.game.visitor.pending.orders.map(order => order.symbol))
-      .toEqual(['ARC-X', 'NOVA-X']);
+      .toEqual(['MSFT', 'AAPL']);
     const waited = settleProgress(lockProgress(start(), []));
     const restored = restoreProgress(save(waited)).state;
     expect(restored.history).toEqual([{ visitor: [], pulse: [], settled: true }]);
@@ -47,9 +60,9 @@ describe('versioned challenge replay', () => {
 
   it('restores customized limits and recomputes fit for both locked participants', () => {
     const opening = beginProgress(startChallenge(challengeSetup(806_950, [
-      { symbol: 'COVE-X', shares: 18 }, { symbol: 'MINT-X', shares: 0, buyCandidate: true },
+      { symbol: 'JPM', shares: 18 }, { symbol: 'V', shares: 0, buyCandidate: true },
     ], { stockBps: 2500, sectorBps: 3990 })));
-    const locked = lockProgress(opening, [{ type: 'buy', symbol: 'MINT-X' }]);
+    const locked = lockProgress(opening, [{ type: 'buy', symbol: 'V' }]);
     const record = JSON.parse(save(locked));
     expect(record.initial.fitLimits).toEqual({ stockBps: 2500, sectorBps: 3990 });
     expect(restoreProgress(save(locked)).state).toEqual(locked);
@@ -64,11 +77,11 @@ describe('versioned challenge replay', () => {
     old.schema = 1;
     delete old.phase;
     delete old.initial.fitLimits;
-    old.history = [{ visitor: [{ type: 'buy', symbol: 'NOVA-X' }], pulse: [], settled: false }];
+    old.history = [{ visitor: [{ type: 'buy', symbol: 'AAPL' }], pulse: [], settled: false }];
     const restored = restoreProgress(JSON.stringify(old)).state;
     expect(restored.game.snapshot.fitLimits).toBeUndefined();
     const settled = settleProgress(restored);
-    expect(settled.game.visitor.positions['NOVA-X']).toBe(20);
+    expect(settled.game.visitor.positions['AAPL']).toBe(20);
     expect(restoreProgress(save(settled)).state).toEqual(settled);
     expect(() => nextRound(settled)).toThrow();
   });
@@ -182,7 +195,7 @@ describe('versioned challenge replay', () => {
     ['a duplicate holding', record => { record.initial.selections.push(record.initial.selections[0]); }],
     ['an out-of-scope round', record => { record.history.push(record.history[0]); }],
     ['a mismatched round', record => { record.round++; }],
-    ['selling a watchlist row', record => { record.history[0].visitor[0].symbol = 'VALE-X'; }],
+    ['selling a watchlist row', record => { record.history[0].visitor[0].symbol = 'CAT'; }],
     ['duplicate orders', record => { record.history[0].visitor.push(record.history[0].visitor[0]); }],
     ['an invented Pulse order', record => { record.history[0].pulse = sale; }],
   ])('rejects %s', (_label, mutate) => {
