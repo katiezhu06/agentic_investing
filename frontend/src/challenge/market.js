@@ -125,14 +125,14 @@ export const market = { dataVersion, calendar, bySymbol: Object.fromEntries(stoc
 
 // Map only the visitor's selection into the Step 01 engine. An empty watchlist
 // position must be explicitly opted into the trading universe.
-export function challengeSetup(cashCents, selections) {
+export function challengeSetup(cashCents, selections, fitLimits) {
   const holdings = selections.map(({ symbol, shares, buyCandidate }) => {
     const key = typeof symbol === 'string' ? symbol.trim().toUpperCase() : '';
     const stock = market.bySymbol[key];
     if (!stock) throw new Error('Unknown fictional stock: ' + key);
-    return { symbol: key, shares, buyCandidate, closeCents: stock.bars[sessionDates[0]].closeCents };
+    return { symbol: key, shares, buyCandidate, sector: stock.sector, closeCents: stock.bars[sessionDates[0]].closeCents };
   });
-  return { cashCents, stocks: holdings, dataVersion, sessionDates };
+  return { cashCents, stocks: holdings, dataVersion, sessionDates, ...(fitLimits !== undefined && { fitLimits }) };
 }
 
 // Pass only this settlement record to the engine after both decisions are locked.

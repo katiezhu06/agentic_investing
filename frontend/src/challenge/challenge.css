@@ -46,6 +46,7 @@
 .challenge-positions li { display: grid; gap: 4px; }
 .challenge-orders { padding-inline-start: 1.3rem; margin-block: 0; }
 .challenge-orders li + li { margin-top: 5px; }
+.challenge-fit { display: grid; gap: 4px; padding: 8px; background: #fcf3e7; border-radius: 8px; }
 .challenge-metrics {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
   padding: 9px; border-radius: 8px; background: #fcf3e7;

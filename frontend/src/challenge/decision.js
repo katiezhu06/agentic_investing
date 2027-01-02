@@ -1,4 +1,4 @@
-import { buyBudget } from './engine.js';
+import { buyBudget, previewOrders } from './engine.js';
 
 // Pulse is a rules-based agent. Scores explain entries; price history drives exits.
 const windowSize = 20;
@@ -42,6 +42,15 @@ function readScore(score, symbol, date) {
     fundamental, technical, market, news, total, maximum,
     label: total + '/' + maximum + (news === null ? ' (news unavailable)' : ''),
   };
+}
+
+export function stockScoreLabel(score) {
+  if (!score || score.error) return 'Unavailable /80';
+  return score.news === null ? `Unavailable /80 (base ${score.total}/60; no news)` : score.label;
+}
+
+export function sessionStockScore(stock, date) {
+  return readScore(stock?.bars?.[date]?.score, stock?.symbol, date);
 }
 
 function evaluate(symbol, game, stock, dates) {
@@ -97,7 +106,8 @@ function evaluate(symbol, game, stock, dates) {
 
 // Pass the entire ordered list to submitDecision. An empty list means wait.
 // The UI can reveal candidates and reason once the visitor locks their decision.
-export function decidePulse({ snapshot, pulse, round }, market) {
+export function decidePulse(game, market) {
+  const { snapshot, pulse, round } = game;
   const date = snapshot.sessionDates[round - 1];
   if (!date || !snapshot.sessionDates[round]) throw new Error('No decision available for this round');
   const index = market.calendar.indexOf(date);
@@ -124,7 +134,17 @@ export function decidePulse({ snapshot, pulse, round }, market) {
       item.reason += ' Earlier buys leave ' + usd(remainingCents) + ', below one share at the close.';
       continue;
     }
-    orders.push({ type: 'buy', symbol: item.symbol });
+    const buy = { type: 'buy', symbol: item.symbol };
+    if (snapshot.fitLimits) {
+      const { fit } = previewOrders(game, 'pulse', [...orders, buy]).orders.at(-1);
+      item.fit = fit;
+      if (fit.status !== 'pass') {
+        item.type = 'wait';
+        item.reason += ` ${fit.status === 'unavailable' ? 'Fit unavailable: ' : ''}${fit.reason}`;
+        continue;
+      }
+    }
+    orders.push(buy);
     remainingCents -= budget;
     item.reason += ' Rank ' + item.rank + '/50. Reserved ' + usd(budget) + '.';
   }
